@@ -1,0 +1,118 @@
+const mongoose = require('mongoose');
+
+// ============================================================================
+// 1. USER MODEL - Unified for all user types
+// ============================================================================
+const userSchema = new mongoose.Schema({
+  // Basic Info
+  email: {
+    type: String,
+    required: true,
+    unique: true,
+    lowercase: true,
+    trim: true
+  },
+  password: {
+    type: String,
+    required: true,
+    select: false
+  },
+  
+  // Role determines access level
+  role: {
+    type: String,
+    enum: ['superadmin', 'admin', 'staff', 'parent'],
+    required: true
+  },
+  
+  // Tenant relationship (null for superadmin)
+  tenantId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Tenant',
+    required: function() {
+      return this.role !== 'superadmin';
+    }
+  },
+  
+  // Profile Information
+  profile: {
+    firstName: { type: String, required: true },
+    lastName: { type: String, required: true },
+    phone: String,
+    avatar: String,
+    address: {
+      street: String,
+      city: String,
+      state: String,
+      zipCode: String,
+      country: String
+    }
+  },
+  
+  // Account Status
+  status: {
+    type: String,
+    enum: ['pending', 'active', 'inactive', 'suspended'],
+    default: 'pending'
+  },
+  
+  // For Admin users - pending approval by SuperAdmin
+  approvalStatus: {
+    type: String,
+    enum: ['pending', 'approved', 'rejected'],
+    default: function() {
+      return this.role === 'admin' ? 'pending' : 'approved';
+    }
+  },
+  
+  isActive: {
+    type: Boolean,
+    default: true
+  },
+  
+  isVerified: {
+    type: Boolean,
+    default: false
+  },
+  
+  // Authentication
+  lastLogin: Date,
+  refreshToken: String,
+  passwordResetToken: String,
+  passwordResetExpires: Date,
+  verificationToken: String,
+  
+  // Preferences
+  preferences: {
+    notifications: {
+      email: { type: Boolean, default: true },
+      push: { type: Boolean, default: true },
+      sms: { type: Boolean, default: false }
+    },
+    language: { type: String, default: 'en' },
+    timezone: { type: String, default: 'UTC' }
+  },
+  
+  // Audit
+  createdBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User'
+  }
+}, {
+  timestamps: true,
+  toJSON: { virtuals: true },
+  toObject: { virtuals: true }
+});
+
+// Indexes
+userSchema.index({ email: 1 });
+userSchema.index({ tenantId: 1, role: 1 });
+userSchema.index({ role: 1, status: 1 });
+userSchema.index({ role: 1, approvalStatus: 1 }); // For SuperAdmin to filter pending admins
+
+// Virtual for full name
+userSchema.virtual('fullName').get(function() {
+  return `${this.profile.firstName} ${this.profile.lastName}`;
+});
+
+module.exports = mongoose.model('User', userSchema);

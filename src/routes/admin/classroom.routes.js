@@ -9,7 +9,7 @@ router.get('/:id', classroomController.getClassroomById);
 router.post('/', classroomController.createClassroom);
 router.put('/:id', classroomController.updateClassroom);
 router.delete('/:id', classroomController.deleteClassroom);
-router.get('/:id/children', classroomController.getClassroomChildren);
-router.get('/:id/staff', classroomController.getClassroomStaff);
+// router.get('/:id/children', classroomController.getClassroomChildren);
+// router.get('/:id/staff', classroomController.getClassroomStaff);
 
 module.exports = router;

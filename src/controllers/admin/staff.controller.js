@@ -122,132 +122,140 @@ exports.createStaff = async (req, res, next) => {
 
   try {
     const { email, password, profile, staffProfile } = req.body;
+    const { role, classroom } = staffProfile || {};
 
-    if (!email || !password || !staffProfile) {
-      throw new ApiError(400, 'Missing required fields');
+    if (!email || !password || !role) {
+      throw new ApiError(400, 'Email, password and role are required');
     }
 
-    // Create user
+    // Create User record
     const user = await User.create([{
       email,
       password,
       role: 'staff',
-      tenantId: req.tenantId,
       profile,
+      tenantId: req.tenantId,
       createdBy: req.user._id
     }], { session });
 
-    // Create staff profile
+    const userId = user[0]._id;
+
+    // Create staffProfile
     await StaffProfile.create([{
-      userId: user[0]._id,
+      userId,
       tenantId: req.tenantId,
-      ...staffProfile
+      role,
+      classroom: classroom || null
     }], { session });
 
-    // Update tenant
-    await Tenant.findByIdAndUpdate(
-      req.tenantId,
-      { $inc: { 'currentCounts.staff': 1 } },
-      { session }
-    );
+    // Handle classroom assignment if provided
+    if (classroom) {
+      const oldTeacher = await Classroom.findOne({ teacher: userId }).session(session);
+      if (oldTeacher) oldTeacher.teacher = null, await oldTeacher.save({ session });
+
+      await Classroom.findByIdAndUpdate(
+        classroom,
+        { teacher: userId },
+        { session }
+      );
+    }
 
     await session.commitTransaction();
     session.endSession();
 
     res.status(201).json({
       success: true,
-      message: 'Staff member created successfully',
+      message: 'Staff created successfully',
       data: user[0]
     });
 
-  } catch (error) {
+  } catch (err) {
     await session.abortTransaction();
     session.endSession();
-    next(error);
+    next(err);
   }
 };
+
 
 
 exports.updateStaff = async (req, res, next) => {
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
   try {
-    const updates = {};
+    const { role, classroom } = req.body;
 
-    if (req.body.profile) {
-      for (const key in req.body.profile) {
-        updates[`profile.${key}`] = req.body.profile[key];
+    const staff = await StaffProfile.findOne({
+      userId: req.params.id,
+      tenantId: req.tenantId
+    }).session(session);
+
+    if (!staff) throw new ApiError(404, 'Staff not found');
+
+    // Role change
+    if (role) staff.role = role;
+
+    // Classroom reassignment
+    if (classroom !== undefined) {
+      // Unassign old classroom
+      if (staff.classroom) {
+        await Classroom.findByIdAndUpdate(
+          staff.classroom,
+          { teacher: null },
+          { session }
+        );
       }
-    }
 
-    if (req.body.status !== undefined) updates.status = req.body.status;
-    if (req.body.isActive !== undefined) updates.isActive = req.body.isActive;
-
-    if (Object.keys(updates).length === 0) {
-      throw new ApiError(400, 'No valid fields provided for update');
-    }
-
-    const user = await User.findOneAndUpdate(
-      { _id: req.params.id, tenantId: req.tenantId },
-      { $set: updates },
-      {
-        new: true,
-        runValidators: true,
-        context: 'query' // IMPORTANT
+      // Assign new classroom
+      if (classroom) {
+        await Classroom.findByIdAndUpdate(
+          classroom,
+          { teacher: staff.userId },
+          { session }
+        );
       }
-    );
 
-    if (!user) {
-      throw new ApiError(404, 'Staff member not found');
+      staff.classroom = classroom || null;
     }
 
-    res.json({
-      success: true,
-      message: 'Staff updated successfully',
-      data: user
-    });
+    await staff.save({ session });
+    await session.commitTransaction();
+    session.endSession();
 
-  } catch (error) {
-    next(error);
+    res.json({ success: true, message: 'Staff updated successfully' });
+
+  } catch (err) {
+    await session.abortTransaction();
+    session.endSession();
+    next(err);
   }
 };
+
 
 
 exports.deleteStaff = async (req, res, next) => {
   const session = await mongoose.startSession();
   session.startTransaction();
-
   try {
-    const user = await User.findOneAndDelete(
-      { _id: req.params.id, tenantId: req.tenantId },
-      { session }
-    );
+    const staff = await StaffProfile.findOne({ userId: req.params.id }).session(session);
+    if (!staff) throw new ApiError(404, 'Staff not found');
 
-    if (!user) {
-      throw new ApiError(404, 'Staff member not found');
+    if (staff.classroom) {
+      await Classroom.findByIdAndUpdate(staff.classroom, { teacher: null }, { session });
     }
 
-    await StaffProfile.findOneAndDelete(
-      { userId: user._id },
-      { session }
-    );
-
-    await Tenant.findByIdAndUpdate(
-      req.tenantId,
-      { $inc: { 'currentCounts.staff': -1 } },
-      { session }
-    );
+    await StaffProfile.deleteOne({ userId: req.params.id }, { session });
+    await User.deleteOne({ _id: req.params.id }, { session });
 
     await session.commitTransaction();
     session.endSession();
+    res.json({ success: true, message: 'Staff deleted' });
 
-    res.json({
-      success: true,
-      message: 'Staff deleted successfully'
-    });
-
-  } catch (error) {
+  } catch (err) {
     await session.abortTransaction();
     session.endSession();
-    next(error);
+    next(err);
   }
 };
+
 

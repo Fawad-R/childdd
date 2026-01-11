@@ -1,17 +1,19 @@
-
 // routes/admin/children.routes.js
 const express = require('express');
 const router = express.Router();
 const childrenController = require('../../controllers/admin/children.controller');
 
+// List + Detail + CRUD
 router.get('/', childrenController.getAllChildren);
+router.get('/list', childrenController.getChildrenList);
+router.get('/stats/summary', childrenController.getChildrenStats);
+router.get('/alerts/medical', childrenController.getMedicalAlerts);
+router.get('/:id/profile', childrenController.getChildProfile);
+router.get('/:id/documents', childrenController.getDocumentsByChild);
+
 router.get('/:id', childrenController.getChildById);
 router.post('/', childrenController.createChild);
 router.put('/:id', childrenController.updateChild);
 router.delete('/:id', childrenController.deleteChild);
-// router.patch('/:id/enrollment', childrenController.updateEnrollmentStatus);
-// router.get('/:id/activities', childrenController.getChildActivities);
-// router.get('/:id/incidents', childrenController.getChildIncidents);
-// router.post('/:id/documents', childrenController.uploadDocument);
 
 module.exports = router;

@@ -12,6 +12,7 @@ const superadminRoutes = require('./superadmin');
 const adminRoutes = require('./admin');
 const staffRoutes = require('./staff');
 const parentRoutes = require('./parent');
+const sharedRoutes = require('./shared');
 
 // Public routes
 router.use('/auth', authRoutes);
@@ -21,5 +22,6 @@ router.use('/superadmin', superadminRoutes);
 router.use('/admin', adminRoutes);
 router.use('/staff', staffRoutes);
 router.use('/parent', parentRoutes);
+router.use('/shared', sharedRoutes);
 
 module.exports = router;

@@ -1,6 +1,6 @@
 
 // controllers/admin/children.controller.js
-const { Child } = require('../../models/Child');
+const  Child  = require('../../models/Child');
 
 exports.getAllChildren = async (req, res, next) => {
   try {
@@ -63,8 +63,9 @@ exports.createChild = async (req, res, next) => {
       tenantId: req.tenantId,
       createdBy: req.user._id
     };
-    
+    console.log('childData',childData)
     const child = await Child.create(childData);
+    console.log('childData',)
     
     // Update tenant children count
     await Tenant.findByIdAndUpdate(req.tenantId, {
@@ -119,5 +120,153 @@ exports.deleteChild = async (req, res, next) => {
     });
   } catch (error) {
     next(error);
+  }
+};
+
+exports.getChildrenList = async (req, res, next) => {
+  try {
+    const { page = 1, limit = 20, search } = req.query;
+
+    const query = { tenantId: req.tenantId };
+
+    if (search) {
+      query.$or = [
+        { 'profile.firstName': { $regex: search, $options: 'i' } },
+        { 'profile.lastName': { $regex: search, $options: 'i' } },
+        { 'enrollment.enrollmentId': { $regex: search, $options: 'i' } }
+      ];
+    }
+
+    const children = await Child.find(query)
+      .populate('parents.userId', 'profile.firstName profile.lastName')
+      .populate('classroom.current', 'title grade')
+      .select('profile firstName profile lastName enrollment enrollment.enrollmentDate status parents classroom')
+      .sort({ createdAt: -1 })
+      .limit(Number(limit))
+      .skip((page - 1) * limit);
+
+    const total = await Child.countDocuments(query);
+
+    return res.json({
+      success: true,
+      data: {
+        children,
+        pagination: {
+          total,
+          totalPages: Math.ceil(total / limit),
+          currentPage: Number(page)
+        }
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.getChildProfile = async (req, res, next) => {
+  try {
+    const child = await Child.findOne({
+      _id: req.params.id,
+      tenantId: req.tenantId
+    })
+      .populate('parents.userId', 'profile email phone')
+      .populate('classroom.current', 'title grade teacher')
+      .populate('classroom.history.classroom', 'title grade teacher');
+
+    if (!child) return next(new ApiError(404, 'Child not found'));
+
+    return res.json({
+      success: true,
+      data: {
+        basic: {
+          name: child.fullName,
+          age: child.age,
+          dob: child.profile.dateOfBirth,
+          gender: child.profile.gender,
+          avatar: child.profile.avatar
+        },
+        enrollment: child.enrollment,
+        classroom: {
+          current: child.classroom.current,
+          history: child.classroom.history
+        },
+        medical: {
+          allergies: child.profile.allergies,
+          medicalConditions: child.profile.medicalConditions,
+          specialNeeds: child.profile.specialNeeds
+        },
+        parents: child.parents, // already populated
+        emergencyContacts: child.emergencyContacts,
+        documents: child.documents
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.getMedicalAlerts = async (req, res, next) => {
+  try {
+    const children = await Child.find({
+      tenantId: req.tenantId,
+      'profile.allergies.0': { $exists: true }
+    }).select('profile.firstName profile.lastName profile.allergies classroom.current');
+
+    return res.json({
+      success: true,
+      data: children
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.getDocumentsByChild = async (req, res, next) => {
+  try {
+    const child = await Child.findOne({
+      _id: req.params.id,
+      tenantId: req.tenantId
+    }).select('documents profile.firstName profile.lastName');
+
+    if (!child) return next(new ApiError(404, 'Child not found'));
+
+    return res.json({
+      success: true,
+      data: child.documents
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.getChildrenStats = async (req, res, next) => {
+  try {
+    const tenantId = req.tenantId;
+
+    const total = await Child.countDocuments({ tenantId });
+    const active = await Child.countDocuments({ tenantId, status: 'active' });
+
+    const medicalAlerts = await Child.countDocuments({
+      tenantId,
+      'profile.allergies.0': { $exists: true }
+    });
+
+    const signedDocs = await Child.aggregate([
+      { $match: { tenantId } },
+      { $unwind: '$documents' },
+      { $count: 'count' }
+    ]);
+
+    return res.json({
+      success: true,
+      data: {
+        totalChildren: total,
+        activeStudents: active,
+        medicalAlerts,
+        signedDocuments: signedDocs[0]?.count || 0
+      }
+    });
+  } catch (err) {
+    next(err);
   }
 };

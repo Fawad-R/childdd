@@ -1,25 +1,26 @@
 // ============================================================================
-// AUTH CONTROLLER
+// AUTH CONTROLLER (With Improved Error Handling)
 // ============================================================================
 
-// controllers/auth.controller.js
 const authService = require('../services/auth.service');
-const  User  = require('../models/User');
+const User = require('../models/User');
+
+// Helper for unified error responses
+const sendError = (res, status, message) => {
+  return res.status(status).json({
+    success: false,
+    message
+  });
+};
 
 exports.register = async (req, res, next) => {
-  console.log('Register request body:', req.body);
   try {
     const { email, password, role, profile, tenantId } = req.body;
-    
-    // Validation
+
     if (!email || !password || !role) {
-      return res.status(400).json({
-        success: false,
-        message: 'Email, password, and role are required'
-      });
+      return sendError(res, 400, 'Email, password, and role are required');
     }
 
-    // Create user
     const result = await authService.register({
       email,
       password,
@@ -28,72 +29,96 @@ exports.register = async (req, res, next) => {
       tenantId
     });
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: 'Registration successful',
       data: result
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
 exports.login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
-    
+
+    if (!email || !password) {
+      return sendError(res, 400, 'Email and password are required');
+    }
+
     const result = await authService.login(email, password);
-    
-    res.json({
+
+    // If login returns null or false-like, treat as invalid credentials
+    if (!result) {
+      return sendError(res, 401, 'Invalid email or password');
+    }
+
+    return res.status(200).json({
       success: true,
       message: 'Login successful',
       data: result
     });
   } catch (error) {
-    next(error);
+    if (error.message && error.message.includes('Invalid credentials')) {
+      return sendError(res, 401, 'Invalid email or password');
+    }
+    return next(error);
   }
 };
 
 exports.logout = async (req, res, next) => {
   try {
     await authService.logout(req.user._id);
-    
-    res.json({
+
+    return res.json({
       success: true,
       message: 'Logout successful'
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
 exports.refreshToken = async (req, res, next) => {
   try {
     const { refreshToken } = req.body;
-    
+
+    if (!refreshToken) {
+      return sendError(res, 400, 'Refresh token is required');
+    }
+
     const result = await authService.refreshToken(refreshToken);
-    
-    res.json({
+
+    if (!result) {
+      return sendError(res, 401, 'Invalid or expired refresh token');
+    }
+
+    return res.json({
       success: true,
       data: result
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
 exports.forgotPassword = async (req, res, next) => {
   try {
     const { email } = req.body;
-    
+
+    if (!email) {
+      return sendError(res, 400, 'Email is required');
+    }
+
     await authService.forgotPassword(email);
-    
-    res.json({
+
+    return res.json({
       success: true,
       message: 'Password reset email sent'
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -101,30 +126,34 @@ exports.resetPassword = async (req, res, next) => {
   try {
     const { token } = req.params;
     const { password } = req.body;
-    
+
+    if (!password) {
+      return sendError(res, 400, 'Password is required');
+    }
+
     await authService.resetPassword(token, password);
-    
-    res.json({
+
+    return res.json({
       success: true,
       message: 'Password reset successful'
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
 exports.verifyEmail = async (req, res, next) => {
   try {
     const { token } = req.params;
-    
+
     await authService.verifyEmail(token);
-    
-    res.json({
+
+    return res.json({
       success: true,
       message: 'Email verified successfully'
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -133,29 +162,35 @@ exports.getProfile = async (req, res, next) => {
     const user = await User.findById(req.user._id)
       .populate('tenantId')
       .select('-password');
-    
-    res.json({
+
+    if (!user) {
+      return sendError(res, 404, 'User not found');
+    }
+
+    return res.json({
       success: true,
       data: user
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
 exports.updateProfile = async (req, res, next) => {
   try {
     const updates = req.body;
-    
     const user = await authService.updateProfile(req.user._id, updates);
-    
-    res.json({
+
+    if (!user) {
+      return sendError(res, 404, 'User not found');
+    }
+
+    return res.json({
       success: true,
       message: 'Profile updated successfully',
       data: user
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
-

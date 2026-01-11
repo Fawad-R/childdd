@@ -1,13 +1,14 @@
-
-// routes/staff/attendance.routes.js
 const express = require('express');
 const router = express.Router();
 const attendanceController = require('../../controllers/staff/attendance.controller');
+// const { authMiddleware } = require('../../middlewares/auth'); // make sure tenantId is set
 
-router.get('/today', attendanceController.getTodayAttendance);
-// router.get('/child/:childId', attendanceController.getChildAttendance);
-router.post('/check-in', attendanceController.checkIn);
-router.post('/check-out', attendanceController.checkOut);
-// router.put('/:id', attendanceController.updateAttendance);
+// router.use(authMiddleware);
+
+router.post('/', attendanceController.createAttendance);           // Add attendance
+router.get('/', attendanceController.getAttendance);               // Get attendance (by child/class/date)
+router.put('/:id', attendanceController.updateAttendance);         // Update attendance
+router.delete('/:id', attendanceController.deleteAttendance);      // Delete attendance
+router.post('/mark-all-present', attendanceController.markAllPresent); // Mark all present for classroom/date
 
 module.exports = router;

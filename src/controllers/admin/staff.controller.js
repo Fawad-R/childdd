@@ -121,26 +121,31 @@ exports.createStaff = async (req, res, next) => {
   session.startTransaction();
 
   try {
-    const { email, password, profile, staffProfile } = req.body;
-    const { role, classroom } = staffProfile || {};
+    const { name, email, role, classroom } = req.body;
 
-    if (!email || !password || !role) {
-      throw new ApiError(400, 'Email, password and role are required');
+    if (!name || !email || !role) {
+      throw new ApiError(400, 'Name, email and role are required');
     }
 
-    // Create User record
+    // Split full name
+    const [firstName, ...rest] = name.split(" ");
+    const lastName = rest.join(" ");
+
+    // Create user (without password for now - can auto generate or invite)
     const user = await User.create([{
       email,
-      password,
       role: 'staff',
-      profile,
+      profile: {
+        firstName,
+        lastName
+      },
       tenantId: req.tenantId,
       createdBy: req.user._id
     }], { session });
 
     const userId = user[0]._id;
 
-    // Create staffProfile
+    // Create StaffProfile
     await StaffProfile.create([{
       userId,
       tenantId: req.tenantId,
@@ -148,10 +153,14 @@ exports.createStaff = async (req, res, next) => {
       classroom: classroom || null
     }], { session });
 
-    // Handle classroom assignment if provided
+    // Assign classroom if provided
     if (classroom) {
-      const oldTeacher = await Classroom.findOne({ teacher: userId }).session(session);
-      if (oldTeacher) oldTeacher.teacher = null, await oldTeacher.save({ session });
+      // optional: remove previous teacher
+      await Classroom.updateMany(
+        { teacher: userId },
+        { $unset: { teacher: "" } },
+        { session }
+      );
 
       await Classroom.findByIdAndUpdate(
         classroom,
@@ -165,16 +174,17 @@ exports.createStaff = async (req, res, next) => {
 
     res.status(201).json({
       success: true,
-      message: 'Staff created successfully',
+      message: "Staff created successfully",
       data: user[0]
     });
 
-  } catch (err) {
+  } catch (error) {
     await session.abortTransaction();
     session.endSession();
-    next(err);
+    next(error);
   }
 };
+
 
 
 

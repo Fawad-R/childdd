@@ -9,20 +9,31 @@ const enrollmentApplicationSchema = new mongoose.Schema({
     ref: 'Tenant',
     required: true
   },
+  // applicationNumber: {
+  //   type: String,
+  //   required: true,
+  //   unique: true
+  // },
   applicationNumber: {
-    type: String,
-    required: true,
-    unique: true
-  },
-  childInfo: {
-    firstName: { type: String, required: true },
-    lastName: { type: String, required: true },
-    dateOfBirth: { type: Date, required: true },
-    gender: String,
-    allergies: [String],
-    medicalConditions: [String],
-    specialNeeds: String
-  },
+  type: String,
+  default: () => `ENR-${Date.now()}`
+},
+
+  // childInfo: {
+  //   firstName: { type: String, required: true },
+  //   lastName: { type: String, required: true },
+  //   dateOfBirth: { type: Date, required: true },
+  //   gender: String,
+  //   allergies: [String],
+  //   medicalConditions: [String],
+  //   specialNeeds: String
+  // },
+  childId: {
+  type: mongoose.Schema.Types.ObjectId,
+  ref: "Child",
+  required: true
+},
+
   parentInfo: [{
     firstName: { type: String, required: true },
     lastName: { type: String, required: true },

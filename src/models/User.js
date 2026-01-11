@@ -36,8 +36,9 @@ const userSchema = new mongoose.Schema({
   
   // Profile Information
   profile: {
-    firstName: { type: String, required: true },
-    lastName: { type: String, required: true },
+    firstName: { type: String },
+    lastName: { type: String },
+    // fullName: { type: String },
     phone: String,
     avatar: String,
     address: {

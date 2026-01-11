@@ -5,16 +5,17 @@
 
 
 
-// routes/staff/timeTracking.routes.js
 const express = require('express');
 const router = express.Router();
 const timeTrackingController = require('../../controllers/staff/timeTracking.controller');
+// const { authMiddleware } = require('../../middlewares/auth');
 
-router.post('/clock-in', timeTrackingController.clockIn);
-router.post('/clock-out', timeTrackingController.clockOut);
-router.post('/break/start', timeTrackingController.startBreak);
-router.post('/break/end', timeTrackingController.endBreak);
-router.get('/my-time', timeTrackingController.getMyTimeRecords);
+// router.use(authMiddleware);
+
+router.post('/clock-in', timeTrackingController.clockIn);       // Clock In
+router.post('/clock-out', timeTrackingController.clockOut);     // Clock Out
+router.get('/timesheet', timeTrackingController.getTimesheet);  // Get Timesheet History
+router.delete('/:id', timeTrackingController.deleteTimesheet);  // Delete entry
 
 module.exports = router;
 

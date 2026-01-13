@@ -4,6 +4,8 @@ const router = express.Router();
 const childrenController = require('../../controllers/admin/children.controller');
 
 // List + Detail + CRUD
+router.get('/by-classroom/:id', childrenController.getChildrenByClassroom);
+
 router.get('/', childrenController.getAllChildren);
 router.get('/list', childrenController.getChildrenList);
 router.get('/stats/summary', childrenController.getChildrenStats);

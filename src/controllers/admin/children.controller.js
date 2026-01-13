@@ -1,6 +1,7 @@
 
 // controllers/admin/children.controller.js
 const  Child  = require('../../models/Child');
+const  Tenant  = require('../../models/Tenant');
 
 exports.getAllChildren = async (req, res, next) => {
   try {
@@ -270,3 +271,55 @@ exports.getChildrenStats = async (req, res, next) => {
     next(err);
   }
 };
+
+exports.getChildrenByClassroom = async (req, res, next) => {
+  try {
+    const mongoose = require("mongoose");
+
+    console.log("Fetching children for classroom:", req.params.id);
+
+    // Convert string to ObjectId
+    const classroomId = new mongoose.Types.ObjectId(req.params.id);
+
+    const { search = "", page = 1, limit = 50 } = req.query;
+
+    const query = {
+      tenantId: req.tenantId,
+      "classroom.current": classroomId,
+    };
+
+    if (search) {
+      query.$or = [
+        { "profile.firstName": { $regex: search, $options: "i" } },
+        { "profile.lastName": { $regex: search, $options: "i" } },
+      ];
+    }
+
+    const children = await Child.find(query)
+      .populate("classroom.current", "title grade teacher")
+      .populate("parents.userId", "profile.firstName profile.lastName")
+      .select("profile classroom enrollment parents")
+      .limit(Number(limit))
+      .skip((page - 1) * limit)
+      .sort({ createdAt: -1 });
+
+    console.log("Children found:", children.length);
+
+    const total = await Child.countDocuments(query);
+
+    res.json({
+      success: true,
+      data: {
+        children,
+        pagination: {
+          total,
+          totalPages: Math.ceil(total / limit),
+          currentPage: Number(page),
+        },
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+

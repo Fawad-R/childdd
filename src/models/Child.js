@@ -21,7 +21,7 @@ const childSchema = new mongoose.Schema({
     bloodGroup: String,
     allergies: [String],
     medicalConditions: [String],
-    specialNeeds: String
+    specialNeeds: [String]
   },
   enrollment: {
     enrollmentId: {

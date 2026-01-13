@@ -3,6 +3,7 @@ const StaffProfile = require('../../models/Staff');
 const Classroom = require('../../models/Classroom');
 const mongoose = require('mongoose');
 const ApiError = require('../../utils/ApiError');
+const Child = require('../../models/Child');
 
 const validateObjectId = (id) => mongoose.Types.ObjectId.isValid(id);
 
@@ -58,14 +59,38 @@ exports.createClassroom = async (req, res, next) => {
 exports.getAllClassrooms = async (req, res, next) => {
   try {
     const classrooms = await Classroom.find({ tenantId: req.tenantId })
-      .populate('teacher', 'email profile')
-      .sort({ createdAt: -1 });
+      .sort({ createdAt: -1 })
+      .lean();
 
-    res.json({ success: true, data: classrooms });
+    const classroomIds = classrooms.map(c => c._id);
 
+    const [studentCounts, staffCounts] = await Promise.all([
+      Child.aggregate([
+        { $match: { 'classroom.current': { $in: classroomIds } } },
+        { $group: { _id: '$classroom.current', count: { $sum: 1 } } }
+      ]),
+      StaffProfile.aggregate([
+        { $match: { classroom: { $in: classroomIds } } },
+        { $group: { _id: '$classroom', count: { $sum: 1 } } }
+      ])
+    ]);
+
+    const studentsMap = Object.fromEntries(
+      studentCounts.map(i => [i._id.toString(), i.count])
+    );
+    const staffMap = Object.fromEntries(
+      staffCounts.map(i => [i._id.toString(), i.count])
+    );
+
+    const data = classrooms.map(c => ({
+      ...c,
+      totalStudents: studentsMap[c._id.toString()] || 0,
+      totalStaff: staffMap[c._id.toString()] || 0,
+    }));
+
+    res.json({ success: true, data });
   } catch (err) {
-    console.error('Error fetching classrooms:', err);
-    next(new ApiError(500, 'Failed to fetch classrooms'));
+    next(err);
   }
 };
 

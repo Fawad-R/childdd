@@ -42,7 +42,7 @@ exports.register = async (req, res, next) => {
 exports.login = async (req, res, next) => {
   try {
     const { email, password } = req.body;
-
+    console.log('>>>>>>>>>>>>>>>>',req.body)
     if (!email || !password) {
       return sendError(res, 400, 'Email and password are required');
     }

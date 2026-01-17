@@ -65,6 +65,7 @@ class AuthService {
   async login(email, password) {
     // Find user with password
     const user = await User.findOne({ email }).select('+password');
+    console.log('>>>>>>>>>>>>>>>> user',user)
     
     if (!user) {
       throw new Error('Invalid credentials');
@@ -77,6 +78,8 @@ class AuthService {
     
     // Verify password
     const isPasswordValid = await bcrypt.compare(password, user.password);
+    console.log('>>>>>>>>>>>>>>>> isPasswordValid',isPasswordValid)
+
     if (!isPasswordValid) {
       throw new Error('Invalid credentials');
     }

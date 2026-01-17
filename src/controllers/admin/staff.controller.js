@@ -2,6 +2,7 @@
 const mongoose = require('mongoose');
 const crypto = require('crypto');
 const ApiError = require('../../utils/ApiError');
+const bcrypt = require('bcryptjs');
 
 const StaffProfile = require('../../models/Staff');
 const User = require('../../models/User');
@@ -83,6 +84,7 @@ exports.createStaff = async (req, res, next) => {
   session.startTransaction();
 
   try {
+    console.log('>>>>>>>>>>>>>> req.body',req.body)
     const { name, email, role, classroom } = req.body;
 
     if (!name || !email || !role) {
@@ -92,8 +94,9 @@ exports.createStaff = async (req, res, next) => {
     const [firstName, ...rest] = name.split(' ');
     const lastName = rest.join(' ') || '';
 
-    const password = generateTempPassword(8);
-
+    const p = generateTempPassword(8);
+    console.log('p >>>>>>>>>>>',p)
+let password = await bcrypt.hash(p, 12);
     // Create user
     const user = await User.create([{
       email,

@@ -1,6 +1,7 @@
 // ============================================================================
 // 9. ACTIVITY LOG MODEL
 // ============================================================================
+
 const { default: mongoose } = require("mongoose");
 
 const activityLogSchema = new mongoose.Schema({
@@ -24,37 +25,37 @@ const activityLogSchema = new mongoose.Schema({
       type: String,
       enum: ['breakfast', 'lunch', 'snack', 'dinner']
     },
-    time: Date,
-    items: [String],
+    time: { type: Date },
+    items: [{ type: String }],
     amount: {
       type: String,
       enum: ['all', 'most', 'some', 'little', 'none']
     },
-    notes: String
+    notes: { type: String }
   }],
   naps: [{
-    startTime: Date,
-    endTime: Date,
-    duration: Number,
+    startTime: { type: Date },
+    endTime: { type: Date },
+    duration: { type: Number },
     quality: {
       type: String,
       enum: ['excellent', 'good', 'fair', 'poor']
     },
-    notes: String
+    notes: { type: String }
   }],
   diaperChanges: [{
-    time: Date,
+    time: { type: Date },
     type: {
       type: String,
       enum: ['wet', 'soiled', 'both', 'dry']
     },
-    notes: String
+    notes: { type: String }
   }],
   activities: [{
-    time: Date,
-    type: String,
-    description: String,
-    duration: Number,
+    time: { type: Date },
+    type: { type: String },
+    description: { type: String },
+    duration: { type: Number },
     participationLevel: {
       type: String,
       enum: ['active', 'moderate', 'minimal']
@@ -63,32 +64,32 @@ const activityLogSchema = new mongoose.Schema({
   mood: {
     overall: {
       type: String,
-      enum: ['happy', 'content', 'fussy', 'upset', 'energetic', 'tired']
+      enum: ['happy', 'content', 'fussy', 'upset', 'energetic', 'tired', 'sad', 'grow', 'excited']
     },
-    notes: String
+    notes: { type: String }
   },
   milestones: [{
-    type: String,
-    description: String,
-    achievedDate: Date
+    type: { type: String },
+    description: { type: String },
+    achievedDate: { type: Date }
   }],
   supplies: {
-    diapers: Number,
-    wipes: Number,
-    formula: Number,
-    other: [String]
+    diapers: { type: Number },
+    wipes: { type: Number },
+    formula: { type: Number },
+    other: [{ type: String }]
   },
   healthObservations: [{
-    type: String,
-    description: String,
-    time: Date
+    type: { type: String },
+    description: { type: String },
+    time: { type: Date }
   }],
   photos: [{
-    url: String,
-    caption: String,
-    uploadedAt: Date
+    url: { type: String },
+    caption: { type: String },
+    uploadedAt: { type: Date }
   }],
-  notes: String,
+  notes: { type: String },
   recordedBy: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',

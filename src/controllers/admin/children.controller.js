@@ -141,7 +141,7 @@ exports.getChildrenList = async (req, res, next) => {
     const children = await Child.find(query)
       .populate('parents.userId', 'profile.firstName profile.lastName')
       .populate('classroom.current', 'title grade')
-      .select('profile firstName profile lastName enrollment enrollment.enrollmentDate status parents classroom')
+      .select('profile enrollment status parents classroom')
       .sort({ createdAt: -1 })
       .limit(Number(limit))
       .skip((page - 1) * limit);
@@ -160,6 +160,7 @@ exports.getChildrenList = async (req, res, next) => {
       }
     });
   } catch (err) {
+    console.log('err in get child >>>>>>>>>>>')
     next(err);
   }
 };

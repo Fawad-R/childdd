@@ -1,24 +1,39 @@
 const TimeTracking = require('../../models/TimeTracking');
-const User = require('../../models/User');
 const moment = require('moment');
+const ApiError = require('../../utils/ApiError');
 
-// Clock In
+// ======================= CLOCK IN =======================
 exports.clockIn = async (req, res, next) => {
   try {
-    const { userId, method, location } = req.body;
+    const user = req.user;
+    const { method = 'manual', location } = req.body;
+
     const today = moment().startOf('day').toDate();
 
-    // Check if already clocked in
-    let record = await TimeTracking.findOne({ userId, date: today, tenantId: req.tenantId });
-    if (record && record.clockIn) {
-      return res.status(400).json({ success: false, message: 'Already clocked in today' });
+    let record = await TimeTracking.findOne({
+      tenantId: user.tenantId,
+      userId: user._id,
+      date: today,
+    });
+
+    if (record?.clockIn?.time) {
+      return next(new ApiError(400, 'Already clocked in today'));
     }
 
     if (!record) {
-      record = new TimeTracking({ userId, tenantId: req.tenantId, date: today });
+      record = new TimeTracking({
+        tenantId: user.tenantId,
+        userId: user._id,
+        date: today,
+      });
     }
 
-    record.clockIn = { time: new Date(), method, location };
+    record.clockIn = {
+      time: new Date(),
+      method,
+      location,
+    };
+
     await record.save();
 
     res.json({ success: true, data: record });
@@ -27,26 +42,42 @@ exports.clockIn = async (req, res, next) => {
   }
 };
 
-// Clock Out
+// ======================= CLOCK OUT =======================
 exports.clockOut = async (req, res, next) => {
   try {
-    const { userId, method, location } = req.body;
+    const user = req.user;
+    const { method = 'manual', location } = req.body;
+
     const today = moment().startOf('day').toDate();
 
-    const record = await TimeTracking.findOne({ userId, date: today, tenantId: req.tenantId });
-    if (!record || !record.clockIn) {
-      return res.status(400).json({ success: false, message: 'You must clock in first' });
+    const record = await TimeTracking.findOne({
+      tenantId: user.tenantId,
+      userId: user._id,
+      date: today,
+    });
+
+    if (!record || !record.clockIn?.time) {
+      return next(new ApiError(400, 'You must clock in first'));
     }
 
-    record.clockOut = { time: new Date(), method, location };
+    if (record.clockOut?.time) {
+      return next(new ApiError(400, 'Already clocked out'));
+    }
 
-    // Calculate total hours and overtime
+    record.clockOut = {
+      time: new Date(),
+      method,
+      location,
+    };
+
     const start = moment(record.clockIn.time);
     const end = moment(record.clockOut.time);
-    const duration = moment.duration(end.diff(start));
+    const hours = end.diff(start, 'minutes') / 60;
 
-    record.totalHours = parseFloat((duration.asHours()).toFixed(2)); // total hours in decimal
-    record.overtime = record.totalHours > 8 ? parseFloat((record.totalHours - 8).toFixed(2)) : 0;
+    record.totalHours = Number(hours.toFixed(2));
+    record.overtime = record.totalHours > 8
+      ? Number((record.totalHours - 8).toFixed(2))
+      : 0;
 
     await record.save();
 
@@ -56,20 +87,22 @@ exports.clockOut = async (req, res, next) => {
   }
 };
 
-// Get Timesheet History (filter by month)
+// ======================= GET TIMESHEET =======================
 exports.getTimesheet = async (req, res, next) => {
   try {
-    const { userId, month, year } = req.query;
+    const user = req.user;
+    const { month, year } = req.query;
 
-    if (!userId) return res.status(400).json({ success: false, message: 'userId is required' });
+    const startDate = month && year
+      ? moment(`${year}-${month}-01`).startOf('month').toDate()
+      : moment().startOf('month').toDate();
 
-    let startDate = month && year ? new Date(`${year}-${month}-01`) : moment().startOf('month').toDate();
-    let endDate = month && year ? moment(startDate).endOf('month').toDate() : moment().endOf('month').toDate();
+    const endDate = moment(startDate).endOf('month').toDate();
 
     const records = await TimeTracking.find({
-      userId,
-      tenantId: req.tenantId,
-      date: { $gte: startDate, $lte: endDate }
+      tenantId: user.tenantId,
+      userId: user._id,
+      date: { $gte: startDate, $lte: endDate },
     }).sort({ date: -1 });
 
     res.json({ success: true, data: records });
@@ -78,13 +111,19 @@ exports.getTimesheet = async (req, res, next) => {
   }
 };
 
-// Delete a timesheet entry
+// ======================= DELETE =======================
 exports.deleteTimesheet = async (req, res, next) => {
   try {
-    const record = await TimeTracking.findOneAndDelete({ _id: req.params.id, tenantId: req.tenantId });
-    if (!record) return res.status(404).json({ success: false, message: 'Timesheet record not found' });
+    const record = await TimeTracking.findOneAndDelete({
+      _id: req.params.id,
+      tenantId: req.user.tenantId,
+    });
 
-    res.json({ success: true, message: 'Timesheet entry deleted successfully' });
+    if (!record) {
+      return next(new ApiError(404, 'Timesheet record not found'));
+    }
+
+    res.json({ success: true, message: 'Deleted successfully' });
   } catch (err) {
     next(err);
   }

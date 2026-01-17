@@ -9,6 +9,23 @@ const reportSchema = new mongoose.Schema({
     ref: 'Tenant',
     required: true
   },
+
+    // ✅ NEW FIELD
+  childId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Child",
+    required: true,
+    // index: true
+  },
+
+    // ✅ CLASSROOM
+  classId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Classroom",
+    required: true,
+    index: true
+  },
+
   name: {
     type: String,
     required: true

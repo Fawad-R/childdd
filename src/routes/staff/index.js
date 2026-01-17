@@ -10,9 +10,14 @@ const { tenantIsolation } = require('../../middlewares/tenantIsolation');
 const attendanceRoutes = require('./attendance.routes');
 const activityRoutes = require('./activity.routes');
 const incidentRoutes = require('./incident.routes');
+const childrenRoutes = require('../admin/children.routes');
 // const messageRoutes = require('./message.routes');
 
 const timeTrackingRoutes = require('./timeTracking.routes');
+const reportController = require('./report.routes');
+
+const classroomRoutes = require('../admin/classroom.routes');
+
 
 // Apply middleware
 router.use(authenticate);
@@ -24,7 +29,11 @@ router.use(tenantIsolation);
 router.use('/attendance', attendanceRoutes);
 router.use('/activities', activityRoutes);
 router.use('/incidents', incidentRoutes);
+router.use('/children', childrenRoutes);
+
 // router.use('/messages', messageRoutes);
 router.use('/time-tracking', timeTrackingRoutes);
+router.use('/reports', reportController);
+router.use('/classrooms', classroomRoutes);
 
 module.exports = router;

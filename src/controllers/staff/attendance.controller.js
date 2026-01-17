@@ -114,3 +114,60 @@ exports.markAllPresent = async (req, res, next) => {
     next(err);
   }
 };
+
+exports.getAttendanceReportData = async ({
+  tenantId,
+  childIds,
+  classroomIds,
+  dateRange
+}) => {
+  const query = {
+    tenantId,
+    date: {
+      $gte: new Date(dateRange.startDate),
+      $lte: new Date(dateRange.endDate)
+    }
+  };
+
+  if (childIds?.length) {
+    query.childId = { $in: childIds };
+  } else if (classroomIds?.length) {
+    const children = await Child.find({
+      tenantId,
+      "classroom.current": { $in: classroomIds }
+    }).select("_id");
+
+    query.childId = { $in: children.map(c => c._id) };
+  }
+
+  const records = await Attendance.find(query)
+    .populate({
+      path: "childId",
+      select: "profile.firstName profile.lastName classroom.current",
+      populate: {
+        path: "classroom.current",
+        select: "name"
+      }
+    })
+    .sort({ date: 1 });
+
+  // 📊 Stats (single source of truth)
+  const stats = records.reduce(
+    (acc, r) => {
+      acc.total++;
+      acc[r.status] = (acc[r.status] || 0) + 1;
+      return acc;
+    },
+    { total: 0 }
+  );
+
+  return {
+    records,
+    stats,
+    summary: {
+      attendanceRate: stats.total
+        ? `${((stats.present || 0) / stats.total * 100).toFixed(2)}%`
+        : "0%"
+    }
+  };
+};

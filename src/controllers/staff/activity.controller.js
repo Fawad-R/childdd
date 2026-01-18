@@ -350,6 +350,113 @@ exports.getActivityLogs = async (req, res, next) => {
   }
 };
 
+exports.getActivityLogsParent = async (req, res, next) => {
+  try {
+    const { classroomId, childId, date } = req.query
+    const tenantId = req.user.tenantId
+
+    if (!classroomId && !childId) {
+      return next(
+        new ApiError(400, "Either classroomId or childId is required")
+      )
+    }
+
+    const targetDate = date ? new Date(date) : new Date()
+    const start = new Date(targetDate)
+    start.setHours(0, 0, 0, 0)
+    const end = new Date(targetDate)
+    end.setHours(23, 59, 59, 999)
+
+    let children = []
+
+    // ===============================
+    // MODE 1: CHILD-BASED (PARENT)
+    // ===============================
+    if (childId) {
+      const child = await Child.findOne({
+        _id: childId,
+        tenantId,
+        status: "active",
+      }).select("profile.firstName profile.lastName profile.avatar")
+
+      if (!child) {
+        return res.json({
+          success: true,
+          date: targetDate,
+          logs: [],
+        })
+      }
+
+      children = [child]
+    }
+
+    // ===============================
+    // MODE 2: CLASSROOM-BASED (STAFF)
+    // ===============================
+    if (classroomId) {
+      children = await Child.find({
+        tenantId,
+        status: "active",
+        "classroom.current": classroomId,
+      }).select("profile.firstName profile.lastName profile.avatar")
+    }
+
+    const childIds = children.map((c) => c._id)
+    console.log('children >>',children)
+    console.log('childIds >>',childIds)
+    const logs = await ActivityLog.find({
+      tenantId,
+      childId: { $in: childIds },
+      date: { $gte: start, $lte: end },
+    })
+    console.log('logs >>>',logs)
+    const logMap = new Map()
+    logs.forEach((log) => {
+      logMap.set(log.childId.toString(), log)
+    })
+
+    console.log('logs are herrrr',logs)
+    console.log('logMap herrrr',logMap)
+    const response = children.map((child) => {
+      const log = logMap.get(child._id.toString())
+      console.log('log herrrr',log)
+      return {
+        _id: log?._id || null,
+        childId: child._id,
+        childName: `${child.profile.firstName} ${child.profile.lastName}`,
+        childAvatar: child.profile.avatar || null,
+        hasLog: !!log,
+        ...(log && {
+          date: log.date,
+          meals: log.meals || [],
+          naps: log.naps || [],
+          diaperChanges: log.diaperChanges || [],
+          activities: log.activities || [],
+          mood: log.mood || {},
+          milestones: log.milestones || [],
+          supplies: log.supplies || {},
+          healthObservations: log.healthObservations || [],
+          photos: log.photos || [],
+          notes: log.notes || "",
+          recordedBy: log.recordedBy,
+          createdAt: log.createdAt,
+          updatedAt: log.updatedAt,
+        }),
+      }
+    })
+
+    res.json({
+      success: true,
+      date: start,
+      classroomId: classroomId || null,
+      childId: childId || null,
+      logs: response,
+    })
+  } catch (err) {
+    next(err)
+  }
+}
+
 
 // ======================== GET BY ID ========================
 exports.getActivityLogById = async (req, res, next) => {

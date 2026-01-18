@@ -1,16 +1,36 @@
-const express = require("express");
+// routes/parent/enrollment.routes.js
+const express = require('express');
 const router = express.Router();
-const enrollmentController = require("../../controllers/parent/enrollment.controller");
-// const auth = require("../middleware/auth");
+const enrollmentController = require('../../controllers/parent/enrollment.controller');
+// const { protect, restrictTo } = require('../../middleware/auth');
 
-// Parent/Staff ROLES later
-router.post("/",  enrollmentController.createEnrollment);
-router.get("/", enrollmentController.getAllEnrollments);
-router.get("/:id", enrollmentController.getEnrollmentById);
-router.put("/:id", enrollmentController.updateEnrollment);
-router.delete("/:id", enrollmentController.deleteEnrollment);
+// All routes require authentication and parent role
+// router.use(protect);
+// router.use(restrictTo('parent'));
 
-// Admin review status change (will implement later)
-router.patch("/:id/status",  enrollmentController.updateEnrollmentStatus);
+// Get all enrollments for logged-in parent (with all their children)
+router.get('/', enrollmentController.getParentEnrollments);
+
+// Get specific enrollment by child ID
+router.get('/child/:childId', enrollmentController.getEnrollmentByChild);
+
+// Update specific enrollment section
+router.patch('/child/:childId/section', enrollmentController.updateEnrollmentSection);
+
+// Save signature
+router.post('/child/:childId/signature', enrollmentController.saveSignature);
+
+// Upload document
+router.post('/child/:childId/document', enrollmentController.uploadDocument);
+
+// Submit enrollment
+router.post('/child/:childId/submit', enrollmentController.submitEnrollment);
 
 module.exports = router;
+
+
+// ============================================
+// In your main app.js or routes/index.js, add:
+// ============================================
+// const parentEnrollmentRoutes = require('./routes/parent/enrollment.routes');
+// app.use('/api/parent/enrollments', parentEnrollmentRoutes);

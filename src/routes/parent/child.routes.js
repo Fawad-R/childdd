@@ -1,15 +1,17 @@
-
-
-// routes/parent/child.routes.js
 const express = require('express');
 const router = express.Router();
 const childController = require('../../controllers/parent/child.controller');
 
+// List all children for the logged-in parent
 router.get('/', childController.getMyChildren);
-// router.get('/:id', childController.getChildDetails);
-router.get('/:id/daily-log', childController.getDailyLog);
-router.get('/:id/attendance', childController.getAttendanceHistory);
-// router.get('/:id/incidents', childController.getIncidents);
-// router.get('/:id/activities', childController.getActivities);
+
+// Get a single child profile (only if belongs to parent)
+router.get('/:id/profile', childController.getMyChildProfile);
+
+// Add a new child (linked to this parent)
+router.post('/', childController.createMyChild);
+
+// Update child profile (only if belongs to parent)
+router.put('/:id', childController.updateMyChild);
 
 module.exports = router;

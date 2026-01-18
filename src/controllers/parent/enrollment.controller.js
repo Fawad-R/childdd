@@ -1,171 +1,291 @@
-const mongoose = require("mongoose");
-const Enrollment = require("../../models/Enrollment");
-const ApiError = require("../../utils/ApiError");
+// controllers/parent/enrollment.controller.js
+const EnrollmentApplication = require('../../models/EnrollmentApplication');
+const Child = require('../../models/Child');
 
-// ===============================
-// CREATE ENROLLMENT
-// ===============================
-exports.createEnrollment = async (req, res, next) => {
+// Get all enrollments for logged-in parent
+exports.getParentEnrollments = async (req, res, next) => {
   try {
-    const {
-      tenantId,
-      childId,
-      preferredStartDate,
-      program,
-      additionalNotes
-    } = req.body;
+    const parentId = req.user._id;
+    
+    // Find all children associated with this parent
+    const children = await Child.find({
+      tenantId: req.tenantId,
+      'parents.userId': parentId
+    }).select('_id profile.firstName profile.lastName profile.avatar');
 
-    if (!tenantId) return next(new ApiError(400, "tenantId is required"));
-    if (!childId) return next(new ApiError(400, "childId is required"));
-
-    const enrollment = await Enrollment.create({
-      tenantId,
-      childId,
-      preferredStartDate,
-      program,
-      additionalNotes,
-      submittedBy: req.user._id,   // Parent
-      status: "submitted"
-    });
-
-    res.status(201).json({
-      success: true,
-      message: "Enrollment submitted successfully",
-      data: enrollment
-    });
-
-  } catch (err) {
-    next(err);
-  }
-};
-
-// ===============================
-// GET ALL ENROLLMENTS
-// ===============================
-exports.getAllEnrollments = async (req, res, next) => {
-  try {
-    const { tenantId } = req.query;
-
-    if (!tenantId) return next(new ApiError(400, "tenantId required"));
-
-    const enrollments = await Enrollment.find({ tenantId })
-      .populate("childId", "firstName lastName age")
-      .populate("submittedBy", "name email")
-      .sort({ createdAt: -1 });
+    // Get enrollment applications for these children
+    const childIds = children.map(c => c._id);
+    
+    const enrollments = await EnrollmentApplication.find({
+      tenantId: req.tenantId,
+      childId: { $in: childIds }
+    })
+    .populate('childId', 'profile')
+    .sort({ createdAt: -1 });
 
     res.json({
       success: true,
-      count: enrollments.length,
-      data: enrollments
+      data: {
+        children: children.map(child => ({
+          _id: child._id,
+          name: `${child.profile.firstName} ${child.profile.lastName}`,
+          avatar: child.profile.avatar,
+          enrollment: enrollments.find(e => e.childId._id.toString() === child._id.toString())
+        }))
+      }
     });
-
-  } catch (err) {
-    next(err);
+  } catch (error) {
+    next(error);
   }
 };
 
-// ===============================
-// GET SINGLE ENROLLMENT BY ID
-// ===============================
-exports.getEnrollmentById = async (req, res, next) => {
+// Get specific enrollment by child ID
+exports.getEnrollmentByChild = async (req, res, next) => {
   try {
-    const { id } = req.params;
+    const { childId } = req.params;
+    const parentId = req.user._id;
 
-    const enrollment = await Enrollment.findById(id)
-      .populate("childId", "firstName lastName age")
-      .populate("submittedBy", "name email");
-
-    if (!enrollment) return next(new ApiError(404, "Enrollment not found"));
-
-    res.json({
-      success: true,
-      data: enrollment
+    // Verify parent has access to this child
+    const child = await Child.findOne({
+      _id: childId,
+      tenantId: req.tenantId,
+      'parents.userId': parentId
     });
 
-  } catch (err) {
-    next(err);
-  }
-};
-
-// ===============================
-// UPDATE ENROLLMENT BEFORE REVIEW
-// ===============================
-exports.updateEnrollment = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-
-    const enrollment = await Enrollment.findById(id);
-    if (!enrollment) return next(new ApiError(404, "Enrollment not found"));
-
-    // Prevent editing after review
-    if (["approved", "rejected", "waitlist"].includes(enrollment.status)) {
-      return next(new ApiError(400, "Cannot modify enrollment after review"));
+    if (!child) {
+      return res.status(403).json({
+        success: false,
+        message: 'Unauthorized access to this child'
+      });
     }
 
-    Object.assign(enrollment, req.body);
+    let enrollment = await EnrollmentApplication.findOne({
+      childId,
+      tenantId: req.tenantId
+    }).populate('childId', 'profile');
+
+    // If no enrollment exists, create one
+    if (!enrollment) {
+      enrollment = await EnrollmentApplication.create({
+        childId,
+        tenantId: req.tenantId,
+        createdBy: parentId,
+        status: 'draft'
+      });
+    }
+
+    res.json({
+      success: true,
+      data: enrollment
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Update enrollment section
+exports.updateEnrollmentSection = async (req, res, next) => {
+  try {
+    const { childId } = req.params;
+    const { section, data } = req.body;
+    const parentId = req.user._id;
+
+    // Verify access
+    const child = await Child.findOne({
+      _id: childId,
+      tenantId: req.tenantId,
+      'parents.userId': parentId
+    });
+
+    if (!child) {
+      return res.status(403).json({
+        success: false,
+        message: 'Unauthorized'
+      });
+    }
+
+    let enrollment = await EnrollmentApplication.findOne({
+      childId,
+      tenantId: req.tenantId
+    });
+
+    if (!enrollment) {
+      enrollment = await EnrollmentApplication.create({
+        childId,
+        tenantId: req.tenantId,
+        createdBy: parentId
+      });
+    }
+
+    // Update the specific section
+    const updatePath = {};
+    const completionPath = `completionStatus.${section}`;
+    
+    // Map section names to data fields
+    const sectionMapping = {
+      generalInfo: 'generalInfo',
+      addressInfo: 'addressInfo',
+      healthInfo: 'healthInfo',
+      agreements: 'agreements',
+      signature: 'signature'
+    };
+
+    if (sectionMapping[section]) {
+      updatePath[sectionMapping[section]] = data;
+      updatePath[`${completionPath}.completed`] = true;
+      updatePath[`${completionPath}.completedAt`] = new Date();
+    }
+
+    enrollment = await EnrollmentApplication.findOneAndUpdate(
+      { _id: enrollment._id },
+      { $set: updatePath },
+      { new: true, runValidators: true }
+    );
+
+    // Calculate progress
+    enrollment.calculateProgress();
+    enrollment.updateStatus();
+    await enrollment.save();
+
+    res.json({
+      success: true,
+      message: 'Section updated successfully',
+      data: enrollment
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Submit enrollment
+exports.submitEnrollment = async (req, res, next) => {
+  try {
+    const { childId } = req.params;
+    const parentId = req.user._id;
+
+    const enrollment = await EnrollmentApplication.findOne({
+      childId,
+      tenantId: req.tenantId,
+      createdBy: parentId
+    });
+
+    if (!enrollment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Enrollment not found'
+      });
+    }
+
+    // Check if all sections are completed
+    const allCompleted = Object.values(enrollment.completionStatus)
+      .every(section => section.completed);
+
+    if (!allCompleted) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please complete all sections before submitting'
+      });
+    }
+
+    enrollment.status = 'submitted';
+    enrollment.submittedAt = new Date();
+    await enrollment.save();
+
+    // Update child enrollment status
+    await Child.findByIdAndUpdate(childId, {
+      'enrollment.status': 'pending'
+    });
+
+    res.json({
+      success: true,
+      message: 'Enrollment submitted successfully',
+      data: enrollment
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Save signature
+exports.saveSignature = async (req, res, next) => {
+  try {
+    const { childId } = req.params;
+    const { signatureData } = req.body;
+    const parentId = req.user._id;
+
+    const enrollment = await EnrollmentApplication.findOne({
+      childId,
+      tenantId: req.tenantId,
+      createdBy: parentId
+    });
+
+    if (!enrollment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Enrollment not found'
+      });
+    }
+
+    enrollment.signature = {
+      signatureData,
+      signedBy: `${req.user.profile.firstName} ${req.user.profile.lastName}`,
+      signedAt: new Date(),
+      ipAddress: req.ip
+    };
+
+    enrollment.completionStatus.signature.completed = true;
+    enrollment.completionStatus.signature.completedAt = new Date();
+
+    enrollment.calculateProgress();
+    enrollment.updateStatus();
+    await enrollment.save();
+
+    res.json({
+      success: true,
+      message: 'Signature saved successfully',
+      data: enrollment
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Upload document
+exports.uploadDocument = async (req, res, next) => {
+  try {
+    const { childId } = req.params;
+    const { type, name, url, expiryDate } = req.body;
+    const parentId = req.user._id;
+
+    const enrollment = await EnrollmentApplication.findOne({
+      childId,
+      tenantId: req.tenantId,
+      createdBy: parentId
+    });
+
+    if (!enrollment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Enrollment not found'
+      });
+    }
+
+    enrollment.documents.push({
+      type,
+      name,
+      url,
+      uploadedAt: new Date(),
+      expiryDate
+    });
 
     await enrollment.save();
 
     res.json({
       success: true,
-      message: "Enrollment updated",
-      data: enrollment
+      message: 'Document uploaded successfully',
+      data: enrollment.documents
     });
-
-  } catch (err) {
-    next(err);
-  }
-};
-
-// ===============================
-// DELETE ENROLLMENT
-// ===============================
-exports.deleteEnrollment = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-
-    const deleted = await Enrollment.findByIdAndDelete(id);
-    if (!deleted) return next(new ApiError(404, "Enrollment not found"));
-
-    res.json({
-      success: true,
-      message: "Enrollment deleted"
-    });
-
-  } catch (err) {
-    next(err);
-  }
-};
-
-// ===============================
-// UPDATE STATUS (ADMIN USE LATER)
-// ===============================
-exports.updateEnrollmentStatus = async (req, res, next) => {
-  try {
-    const { id } = req.params;
-    const { status } = req.body;
-
-    const allowed = ["under-review", "approved", "rejected", "waitlist", "withdrawn"];
-    if (!allowed.includes(status)) {
-      return next(new ApiError(400, "Invalid status"));
-    }
-
-    const enrollment = await Enrollment.findById(id);
-    if (!enrollment) return next(new ApiError(404, "Enrollment not found"));
-
-    enrollment.status = status;
-    enrollment.reviewedBy = req.user._id;
-    enrollment.reviewedAt = new Date();
-
-    await enrollment.save();
-
-    res.json({
-      success: true,
-      message: "Enrollment status updated",
-      data: enrollment
-    });
-
-  } catch (err) {
-    next(err);
+  } catch (error) {
+    next(error);
   }
 };

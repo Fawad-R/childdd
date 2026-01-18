@@ -24,11 +24,16 @@ const childSchema = new mongoose.Schema({
     specialNeeds: [String]
   },
   enrollment: {
-    enrollmentId: {
-      type: String,
-      required: true,
-      unique: true
-    },
+    // enrollmentId: {
+    //   type: String,
+    //   required: true,
+    //   unique: true
+    // },
+      enrollmentId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Enrollment',
+    required: true
+  },
     status: {
       type: String,
       enum: ['pending', 'active', 'inactive', 'graduated', 'withdrawn'],
@@ -62,7 +67,7 @@ const childSchema = new mongoose.Schema({
     relationship: {
       type: String,
       enum: ['mother', 'father', 'guardian', 'other'],
-      required: true
+      required: false
     },
     isPrimary: {
       type: Boolean,
@@ -74,15 +79,15 @@ const childSchema = new mongoose.Schema({
     }
   }],
   emergencyContacts: [{
-    name: { type: String, required: true },
+    name: { type: String, required: false },
     relationship: String,
-    phone: { type: String, required: true },
+    phone: { type: String, required: false },
     email: String,
     address: String,
     priority: Number
   }],
   authorizedPickup: [{
-    name: { type: String, required: true },
+    name: { type: String, required: false },
     relationship: String,
     phone: String,
     idVerified: {

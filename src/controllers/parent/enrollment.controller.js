@@ -1,4 +1,3 @@
-// controllers/parent/enrollment.controller.js
 const EnrollmentApplication = require('../../models/EnrollmentApplication');
 const Child = require('../../models/Child');
 
@@ -7,13 +6,11 @@ exports.getParentEnrollments = async (req, res, next) => {
   try {
     const parentId = req.user._id;
     
-    // Find all children associated with this parent
     const children = await Child.find({
       tenantId: req.tenantId,
       'parents.userId': parentId
     }).select('_id profile.firstName profile.lastName profile.avatar');
 
-    // Get enrollment applications for these children
     const childIds = children.map(c => c._id);
     
     const enrollments = await EnrollmentApplication.find({
@@ -45,7 +42,6 @@ exports.getEnrollmentByChild = async (req, res, next) => {
     const { childId } = req.params;
     const parentId = req.user._id;
 
-    // Verify parent has access to this child
     const child = await Child.findOne({
       _id: childId,
       tenantId: req.tenantId,
@@ -64,7 +60,6 @@ exports.getEnrollmentByChild = async (req, res, next) => {
       tenantId: req.tenantId
     }).populate('childId', 'profile');
 
-    // If no enrollment exists, create one
     if (!enrollment) {
       enrollment = await EnrollmentApplication.create({
         childId,
@@ -90,7 +85,6 @@ exports.updateEnrollmentSection = async (req, res, next) => {
     const { section, data } = req.body;
     const parentId = req.user._id;
 
-    // Verify access
     const child = await Child.findOne({
       _id: childId,
       tenantId: req.tenantId,
@@ -117,11 +111,9 @@ exports.updateEnrollmentSection = async (req, res, next) => {
       });
     }
 
-    // Update the specific section
     const updatePath = {};
     const completionPath = `completionStatus.${section}`;
     
-    // Map section names to data fields
     const sectionMapping = {
       generalInfo: 'generalInfo',
       addressInfo: 'addressInfo',
@@ -142,7 +134,6 @@ exports.updateEnrollmentSection = async (req, res, next) => {
       { new: true, runValidators: true }
     );
 
-    // Calculate progress
     enrollment.calculateProgress();
     enrollment.updateStatus();
     await enrollment.save();
@@ -150,6 +141,112 @@ exports.updateEnrollmentSection = async (req, res, next) => {
     res.json({
       success: true,
       message: 'Section updated successfully',
+      data: enrollment
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Accept Terms and Conditions
+exports.acceptTerms = async (req, res, next) => {
+  try {
+    const { childId } = req.params;
+    const { termsAccepted, privacyAccepted, photoConsentAccepted } = req.body;
+    const parentId = req.user._id;
+
+    const enrollment = await EnrollmentApplication.findOne({
+      childId,
+      tenantId: req.tenantId,
+      createdBy: parentId
+    });
+
+    if (!enrollment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Enrollment not found'
+      });
+    }
+
+    // Update agreements
+    enrollment.agreements = {
+      termsAccepted: termsAccepted || false,
+      privacyAccepted: privacyAccepted || false,
+      photoConsentAccepted: photoConsentAccepted || false,
+      acceptedAt: new Date()
+    };
+
+    // Mark agreements section as completed if all are accepted
+    const allAccepted = termsAccepted && privacyAccepted && photoConsentAccepted;
+    
+    if (allAccepted) {
+      enrollment.completionStatus.agreements.completed = true;
+      enrollment.completionStatus.agreements.completedAt = new Date();
+    } else {
+      enrollment.completionStatus.agreements.completed = false;
+    }
+
+    enrollment.calculateProgress();
+    enrollment.updateStatus();
+    await enrollment.save();
+
+    res.json({
+      success: true,
+      message: allAccepted ? 'Terms accepted successfully' : 'Please accept all terms to complete this section',
+      data: enrollment
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Save signature
+exports.saveSignature = async (req, res, next) => {
+  try {
+    const { childId } = req.params;
+    const { signatureData } = req.body;
+    const parentId = req.user._id;
+
+    if (!signatureData) {
+      return res.status(400).json({
+        success: false,
+        message: 'Signature data is required'
+      });
+    }
+
+    const enrollment = await EnrollmentApplication.findOne({
+      childId,
+      tenantId: req.tenantId,
+      createdBy: parentId
+    });
+
+    if (!enrollment) {
+      return res.status(404).json({
+        success: false,
+        message: 'Enrollment not found'
+      });
+    }
+
+    // Save signature
+    enrollment.signature = {
+      signatureData,
+      signedBy: `${req.user.profile.firstName} ${req.user.profile.lastName}`,
+      signedAt: new Date(),
+      ipAddress: req.ip
+    };
+
+    // Mark signature section as completed
+    enrollment.completionStatus.signature.completed = true;
+    enrollment.completionStatus.signature.completedAt = new Date();
+    enrollment.completionStatus.signature.signatureUrl = signatureData;
+
+    enrollment.calculateProgress();
+    enrollment.updateStatus();
+    await enrollment.save();
+
+    res.json({
+      success: true,
+      message: 'Signature saved successfully',
       data: enrollment
     });
   } catch (error) {
@@ -177,13 +274,20 @@ exports.submitEnrollment = async (req, res, next) => {
     }
 
     // Check if all sections are completed
-    const allCompleted = Object.values(enrollment.completionStatus)
-      .every(section => section.completed);
+    const completionStatus = enrollment.completionStatus;
+    const incompleteSections = [];
 
-    if (!allCompleted) {
+    if (!completionStatus.generalInfo.completed) incompleteSections.push('General Information');
+    if (!completionStatus.addressInfo.completed) incompleteSections.push('Address Information');
+    if (!completionStatus.healthInfo.completed) incompleteSections.push('Health Information');
+    if (!completionStatus.agreements.completed) incompleteSections.push('Terms & Agreements');
+    if (!completionStatus.signature.completed) incompleteSections.push('Signature');
+
+    if (incompleteSections.length > 0) {
       return res.status(400).json({
         success: false,
-        message: 'Please complete all sections before submitting'
+        message: 'Please complete all sections before submitting',
+        incompleteSections
       });
     }
 
@@ -199,50 +303,6 @@ exports.submitEnrollment = async (req, res, next) => {
     res.json({
       success: true,
       message: 'Enrollment submitted successfully',
-      data: enrollment
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
-// Save signature
-exports.saveSignature = async (req, res, next) => {
-  try {
-    const { childId } = req.params;
-    const { signatureData } = req.body;
-    const parentId = req.user._id;
-
-    const enrollment = await EnrollmentApplication.findOne({
-      childId,
-      tenantId: req.tenantId,
-      createdBy: parentId
-    });
-
-    if (!enrollment) {
-      return res.status(404).json({
-        success: false,
-        message: 'Enrollment not found'
-      });
-    }
-
-    enrollment.signature = {
-      signatureData,
-      signedBy: `${req.user.profile.firstName} ${req.user.profile.lastName}`,
-      signedAt: new Date(),
-      ipAddress: req.ip
-    };
-
-    enrollment.completionStatus.signature.completed = true;
-    enrollment.completionStatus.signature.completedAt = new Date();
-
-    enrollment.calculateProgress();
-    enrollment.updateStatus();
-    await enrollment.save();
-
-    res.json({
-      success: true,
-      message: 'Signature saved successfully',
       data: enrollment
     });
   } catch (error) {

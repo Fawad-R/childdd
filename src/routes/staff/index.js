@@ -10,13 +10,15 @@ const { tenantIsolation } = require('../../middlewares/tenantIsolation');
 const attendanceRoutes = require('./attendance.routes');
 const activityRoutes = require('./activity.routes');
 const incidentRoutes = require('./incident.routes');
-const childrenRoutes = require('../admin/children.routes');
+// const childrenRoutes = require('../admin/children.routes');
+const childrenRoutes = require('./children.routes');
 // const messageRoutes = require('./message.routes');
 
 const timeTrackingRoutes = require('./timeTracking.routes');
 const reportController = require('./report.routes');
 
-const classroomRoutes = require('../admin/classroom.routes');
+// const classroomRoutes = require('../admin/classroom.routes');
+const classroomRoutes = require('./classroom.routes');
 
 
 // Apply middleware

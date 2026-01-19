@@ -26,6 +26,17 @@ router.post('/child/:childId/document', enrollmentController.uploadDocument);
 // Submit enrollment
 router.post('/child/:childId/submit', enrollmentController.submitEnrollment);
 
+router.post(
+  '/child/:childId/accept-terms',
+  enrollmentController.acceptTerms
+);
+
+// Save signature (already exists, but ensure it's there)
+router.post(
+  '/:childId/enrollment/signature',
+  enrollmentController.saveSignature
+);
+
 module.exports = router;
 
 

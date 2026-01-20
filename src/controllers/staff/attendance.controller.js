@@ -1,15 +1,64 @@
+// controllers/staff/attendance.controller.js
 const Attendance = require('../../models/Attendance');
 const Child = require('../../models/Child');
+const StaffProfile = require('../../models/Staff');
 const ApiError = require('../../utils/ApiError');
 
-// Create Attendance (for one child or multiple)
+/**
+ * Helper function to get staff's classroom
+ */
+const getStaffClassroom = async (userId, tenantId) => {
+  const staffProfile = await StaffProfile.findOne({ 
+    userId, 
+    tenantId,
+    status: 'active'
+  });
+  
+  if (!staffProfile) {
+    throw new ApiError(404, 'Staff profile not found');
+  }
+  
+  if (!staffProfile.classroom) {
+    throw new ApiError(403, 'No classroom assigned to this staff member');
+  }
+  
+  return staffProfile.classroom;
+};
+
+/**
+ * Verify child belongs to staff's classroom
+ */
+const verifyChildInClassroom = async (childId, staffClassroomId, tenantId) => {
+  const child = await Child.findOne({
+    _id: childId,
+    tenantId,
+    'classroom.current': staffClassroomId
+  });
+
+  if (!child) {
+    throw new ApiError(404, 'Child not found in your classroom');
+  }
+
+  return child;
+};
+
+// ==================== CREATE ATTENDANCE ====================
 exports.createAttendance = async (req, res, next) => {
   try {
     const { childId, date, status, checkIn, checkOut, notes } = req.body;
 
     if (!childId || !date || !status) {
-      return res.status(400).json({ success: false, message: 'childId, date, and status are required' });
+      return res.status(400).json({ 
+        success: false, 
+        message: 'childId, date, and status are required' 
+      });
     }
+
+    // Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
+
+    // Verify child belongs to staff's classroom
+    await verifyChildInClassroom(childId, staffClassroomId, req.tenantId);
 
     const attendance = await Attendance.create({
       tenantId: req.tenantId,
@@ -27,18 +76,34 @@ exports.createAttendance = async (req, res, next) => {
   }
 };
 
-// Get Attendance for a Classroom or Child
+// ==================== GET ATTENDANCE ====================
 exports.getAttendance = async (req, res, next) => {
   try {
     const { childId, classroomId, date } = req.query;
 
+    // Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
+
+    // Verify requested classroom matches staff's classroom
+    if (classroomId && classroomId !== staffClassroomId.toString()) {
+      return next(new ApiError(403, "You can only access attendance for your assigned classroom"));
+    }
+
     const query = { tenantId: req.tenantId };
-    if (childId) query.childId = childId;
+    
     if (date) query.date = new Date(date);
 
-    // If classroomId is provided, get all children in that classroom
-    if (classroomId) {
-      const children = await Child.find({ 'classroom.current': classroomId, tenantId: req.tenantId }).select('_id');
+    // If specific child requested, verify access
+    if (childId) {
+      await verifyChildInClassroom(childId, staffClassroomId, req.tenantId);
+      query.childId = childId;
+    } else {
+      // Get all children in staff's classroom
+      const children = await Child.find({ 
+        'classroom.current': staffClassroomId, 
+        tenantId: req.tenantId 
+      }).select('_id');
+      
       query.childId = { $in: children.map(c => c._id) };
     }
 
@@ -53,18 +118,34 @@ exports.getAttendance = async (req, res, next) => {
   }
 };
 
-// Update Attendance
+// ==================== UPDATE ATTENDANCE ====================
 exports.updateAttendance = async (req, res, next) => {
   try {
     const updates = req.body;
 
-    const attendance = await Attendance.findOneAndUpdate(
-      { _id: req.params.id, tenantId: req.tenantId },
+    // Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
+
+    // Find the attendance record and verify access
+    const existingAttendance = await Attendance.findOne({
+      _id: req.params.id,
+      tenantId: req.tenantId
+    }).populate('childId', 'classroom');
+
+    if (!existingAttendance) {
+      return next(new ApiError(404, 'Attendance not found'));
+    }
+
+    // Verify child is in staff's classroom
+    if (existingAttendance.childId?.classroom?.current?.toString() !== staffClassroomId.toString()) {
+      return next(new ApiError(403, "You don't have access to update this attendance record"));
+    }
+
+    const attendance = await Attendance.findByIdAndUpdate(
+      req.params.id,
       updates,
       { new: true, runValidators: true }
     );
-
-    if (!attendance) return next(new ApiError(404, 'Attendance not found'));
 
     res.json({ success: true, data: attendance });
   } catch (err) {
@@ -72,15 +153,28 @@ exports.updateAttendance = async (req, res, next) => {
   }
 };
 
-// Delete Attendance
+// ==================== DELETE ATTENDANCE ====================
 exports.deleteAttendance = async (req, res, next) => {
   try {
-    const attendance = await Attendance.findOneAndDelete({
+    // Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
+
+    // Find the attendance record and verify access
+    const attendance = await Attendance.findOne({
       _id: req.params.id,
       tenantId: req.tenantId
-    });
+    }).populate('childId', 'classroom');
 
-    if (!attendance) return next(new ApiError(404, 'Attendance not found'));
+    if (!attendance) {
+      return next(new ApiError(404, 'Attendance not found'));
+    }
+
+    // Verify child is in staff's classroom
+    if (attendance.childId?.classroom?.current?.toString() !== staffClassroomId.toString()) {
+      return next(new ApiError(403, "You don't have access to delete this attendance record"));
+    }
+
+    await Attendance.findByIdAndDelete(req.params.id);
 
     res.json({ success: true, message: 'Attendance deleted successfully' });
   } catch (err) {
@@ -88,20 +182,38 @@ exports.deleteAttendance = async (req, res, next) => {
   }
 };
 
-// Mark All Present (for a classroom and date)
+// ==================== MARK ALL PRESENT ====================
 exports.markAllPresent = async (req, res, next) => {
   try {
     const { classroomId, date } = req.body;
 
     if (!classroomId || !date) {
-      return res.status(400).json({ success: false, message: 'classroomId and date are required' });
+      return res.status(400).json({ 
+        success: false, 
+        message: 'classroomId and date are required' 
+      });
     }
 
-    const children = await Child.find({ 'classroom.current': classroomId, tenantId: req.tenantId }).select('_id');
+    // Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
+
+    // Verify requested classroom matches staff's classroom
+    if (classroomId !== staffClassroomId.toString()) {
+      return next(new ApiError(403, "You can only mark attendance for your assigned classroom"));
+    }
+
+    const children = await Child.find({ 
+      'classroom.current': staffClassroomId, 
+      tenantId: req.tenantId 
+    }).select('_id');
 
     const bulkOps = children.map(c => ({
       updateOne: {
-        filter: { childId: c._id, date: new Date(date), tenantId: req.tenantId },
+        filter: { 
+          childId: c._id, 
+          date: new Date(date), 
+          tenantId: req.tenantId 
+        },
         update: { status: 'present' },
         upsert: true
       }
@@ -115,12 +227,27 @@ exports.markAllPresent = async (req, res, next) => {
   }
 };
 
+// ==================== REPORT DATA ====================
 exports.getAttendanceReportData = async ({
   tenantId,
   childIds,
   classroomIds,
-  dateRange
+  dateRange,
+  staffUserId // ✅ Pass staff userId to verify access
 }) => {
+  // Verify staff has access to the requested classroom
+  if (staffUserId) {
+    const staffClassroomId = await getStaffClassroom(staffUserId, tenantId);
+    
+    // If classroomIds provided, verify staff owns it
+    if (classroomIds?.length) {
+      const hasAccess = classroomIds.some(id => id.toString() === staffClassroomId.toString());
+      if (!hasAccess) {
+        throw new ApiError(403, "You don't have access to this classroom's data");
+      }
+    }
+  }
+
   const query = {
     tenantId,
     date: {
@@ -151,7 +278,7 @@ exports.getAttendanceReportData = async ({
     })
     .sort({ date: 1 });
 
-  // 📊 Stats (single source of truth)
+  // Calculate statistics
   const stats = records.reduce(
     (acc, r) => {
       acc.total++;

@@ -1,13 +1,55 @@
+// controllers/staff/incident.controller.js
 const IncidentReport = require("../../models/Incident");
 const Child = require("../../models/Child");
+const StaffProfile = require("../../models/Staff");
+const ApiError = require("../../utils/ApiError");
+
+/**
+ * Helper function to get staff's classroom
+ */
+const getStaffClassroom = async (userId, tenantId) => {
+  const staffProfile = await StaffProfile.findOne({ 
+    userId, 
+    tenantId,
+    status: 'active'
+  });
+  
+  if (!staffProfile) {
+    throw new ApiError(404, 'Staff profile not found');
+  }
+  
+  if (!staffProfile.classroom) {
+    throw new ApiError(403, 'No classroom assigned to this staff member');
+  }
+  
+  return staffProfile.classroom;
+};
+
+/**
+ * Verify child belongs to staff's classroom
+ */
+const verifyChildAccess = async (childId, staffClassroomId, tenantId) => {
+  const child = await Child.findOne({
+    _id: childId,
+    tenantId,
+    'classroom.current': staffClassroomId,
+    status: 'active'
+  }).populate('parents.userId', 'email profile.firstName profile.lastName');
+  
+  if (!child) {
+    throw new ApiError(404, 'Child not found in your classroom or not active');
+  }
+  
+  return child;
+};
 
 // ============================================================================
-// CREATE INCIDENT REPORT (Simplified with childId from dropdown)
+// CREATE INCIDENT REPORT (Staff can only create for their classroom children)
 // ============================================================================
 exports.createIncident = async (req, res, next) => {
   try {
     const {
-      childId,  // ✅ From dropdown selection
+      childId,
       date,
       time,
       description,
@@ -25,45 +67,34 @@ exports.createIncident = async (req, res, next) => {
       });
     }
 
-    // 2️⃣ Verify child exists and belongs to this tenant
-    const child = await Child.findOne({
-      _id: childId,
-      tenantId: req.tenantId,
-      status: 'active'
-    }).populate('parents.userId', 'email profile.firstName profile.lastName');
+    // 2️⃣ Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
 
-    if (!child) {
-      return res.status(404).json({
-        success: false,
-        message: "Child not found or not active"
-      });
-    }
+    // 3️⃣ Verify child belongs to staff's classroom
+    const child = await verifyChildAccess(childId, staffClassroomId, req.tenantId);
 
-    // 3️⃣ Generate unique incident number
+    // 4️⃣ Generate unique incident number
     const lastIncident = await IncidentReport.findOne(
       { tenantId: req.tenantId },
       {},
       { sort: { createdAt: -1 } }
     );
-
+    
     let nextNumber = 1;
     if (lastIncident?.incidentNumber) {
       const lastNum = parseInt(lastIncident.incidentNumber.split("-")[1]);
       nextNumber = lastNum + 1;
     }
-
     const incidentNumber = `INC-${String(nextNumber).padStart(6, "0")}`;
 
-    // 4️⃣ Parse date (handles MM-DD-YYYY format)
+    // 5️⃣ Parse date
     let incidentDate;
     try {
       if (date.includes('-')) {
         const parts = date.split('-');
         if (parts[0].length === 4) {
-          // YYYY-MM-DD format
           incidentDate = new Date(date);
         } else {
-          // MM-DD-YYYY format
           const [month, day, year] = parts.map(Number);
           incidentDate = new Date(year, month - 1, day);
         }
@@ -81,7 +112,7 @@ exports.createIncident = async (req, res, next) => {
       });
     }
 
-    // 5️⃣ Validate enum values
+    // 6️⃣ Validate enum values
     const validTypes = ['injury', 'illness', 'behavioral', 'accident', 'allergy', 'medication', 'other'];
     const validSeverities = ['minor', 'moderate', 'severe', 'critical'];
     
@@ -99,7 +130,7 @@ exports.createIncident = async (req, res, next) => {
       });
     }
 
-    // 6️⃣ Create incident
+    // 7️⃣ Create incident
     const incident = await IncidentReport.create({
       tenantId: req.tenantId,
       childId: child._id,
@@ -115,7 +146,7 @@ exports.createIncident = async (req, res, next) => {
       status: 'open'
     });
 
-    // 7️⃣ Populate for response
+    // 8️⃣ Populate for response
     await incident.populate([
       { 
         path: 'childId', 
@@ -138,98 +169,40 @@ exports.createIncident = async (req, res, next) => {
 };
 
 // ============================================================================
-// GET INCIDENTS BY CHILD (For parents)
-// ============================================================================
-exports.getIncidentsByChild = async (req, res, next) => {
-  try {
-    const { childId } = req.params;
-
-    // Verify parent has access to this child
-    const child = await Child.findOne({
-      _id: childId,
-      tenantId: req.tenantId,
-      'parents.userId': req.user._id
-    });
-
-    if (!child) {
-      return res.status(403).json({
-        success: false,
-        message: "You don't have access to this child's records"
-      });
-    }
-
-    const incidents = await IncidentReport.find({
-      tenantId: req.tenantId,
-      childId: childId
-    })
-      .populate('reportedBy', 'profile.firstName profile.lastName')
-      .populate('witnessedBy', 'profile.firstName profile.lastName')
-      .populate('reviewedBy', 'profile.firstName profile.lastName')
-      .sort({ date: -1, createdAt: -1 });
-
-    res.status(200).json({
-      success: true,
-      count: incidents.length,
-      data: incidents
-    });
-  } catch (err) {
-    next(err);
-  }
-};
-
-// ============================================================================
-// GET MY CHILDREN'S INCIDENTS (Parent Dashboard)
-// ============================================================================
-exports.getMyChildrenIncidents = async (req, res, next) => {
-  try {
-    // Find all children belonging to this parent
-    const children = await Child.find({
-      tenantId: req.tenantId,
-      'parents.userId': req.user._id
-    }).select('_id');
-
-    if (children.length === 0) {
-      return res.status(200).json({
-        success: true,
-        data: [],
-        message: "No children found"
-      });
-    }
-
-    const childIds = children.map(c => c._id);
-
-    // Get all incidents for these children
-    const incidents = await IncidentReport.find({
-      tenantId: req.tenantId,
-      childId: { $in: childIds }
-    })
-      .populate('childId', 'profile.firstName profile.lastName profile.avatar enrollment.enrollmentId')
-      .populate('reportedBy', 'profile.firstName profile.lastName')
-      .sort({ date: -1, createdAt: -1 })
-      .limit(100);
-
-    res.status(200).json({
-      success: true,
-      count: incidents.length,
-      data: incidents
-    });
-  } catch (err) {
-    next(err);
-  }
-};
-
-// ============================================================================
-// GET ALL INCIDENTS (For staff/admin with filters)
+// GET ALL INCIDENTS (Staff can only see their classroom's incidents)
 // ============================================================================
 exports.getAllIncidents = async (req, res, next) => {
   try {
     const { status, childId, type, severity, startDate, endDate, page = 1, limit = 50 } = req.query;
+    
+    // Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
+    
+    // Get all children in staff's classroom
+    const childrenInClassroom = await Child.find({
+      tenantId: req.tenantId,
+      'classroom.current': staffClassroomId
+    }).select('_id');
+    
+    const classroomChildIds = childrenInClassroom.map(c => c._id);
+    
+    const filter = { 
+      tenantId: req.tenantId,
+      childId: { $in: classroomChildIds } // ✅ Only incidents for classroom children
+    };
 
-    const filter = { tenantId: req.tenantId };
-
-    // Apply filters
+    // Apply additional filters
     if (status) filter.status = status;
-    if (childId) filter.childId = childId;
+    if (childId) {
+      // Verify the requested childId is in staff's classroom
+      if (!classroomChildIds.some(id => id.toString() === childId)) {
+        return res.status(403).json({
+          success: false,
+          message: "You don't have access to this child's incidents"
+        });
+      }
+      filter.childId = childId;
+    }
     if (type) filter.type = type;
     if (severity) filter.severity = severity;
     
@@ -266,17 +239,63 @@ exports.getAllIncidents = async (req, res, next) => {
 };
 
 // ============================================================================
-// GET SINGLE INCIDENT BY ID
+// GET INCIDENTS BY CHILD (Staff can only access their classroom children)
+// ============================================================================
+exports.getIncidentsByChild = async (req, res, next) => {
+  try {
+    const { childId } = req.params;
+    
+    // Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
+    
+    // Verify child is in staff's classroom
+    const child = await Child.findOne({
+      _id: childId,
+      tenantId: req.tenantId,
+      'classroom.current': staffClassroomId
+    });
+
+    if (!child) {
+      return res.status(403).json({
+        success: false,
+        message: "You don't have access to this child's records"
+      });
+    }
+
+    const incidents = await IncidentReport.find({
+      tenantId: req.tenantId,
+      childId: childId
+    })
+      .populate('reportedBy', 'profile.firstName profile.lastName')
+      .populate('witnessedBy', 'profile.firstName profile.lastName')
+      .populate('reviewedBy', 'profile.firstName profile.lastName')
+      .sort({ date: -1, createdAt: -1 });
+
+    res.status(200).json({
+      success: true,
+      count: incidents.length,
+      data: incidents
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// ============================================================================
+// GET SINGLE INCIDENT BY ID (Staff can only access their classroom incidents)
 // ============================================================================
 exports.getIncidentById = async (req, res, next) => {
   try {
     const { id } = req.params;
-
+    
+    // Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
+    
     const incident = await IncidentReport.findOne({
       _id: id,
       tenantId: req.tenantId
     })
-      .populate('childId', 'profile enrollment')
+      .populate('childId', 'profile enrollment classroom')
       .populate('reportedBy', 'profile')
       .populate('witnessedBy', 'profile')
       .populate('reviewedBy', 'profile')
@@ -286,6 +305,14 @@ exports.getIncidentById = async (req, res, next) => {
       return res.status(404).json({
         success: false,
         message: "Incident report not found"
+      });
+    }
+
+    // Verify the incident's child is in staff's classroom
+    if (incident.childId.classroom?.current?.toString() !== staffClassroomId.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: "You don't have access to this incident report"
       });
     }
 
@@ -299,32 +326,49 @@ exports.getIncidentById = async (req, res, next) => {
 };
 
 // ============================================================================
-// UPDATE INCIDENT
+// UPDATE INCIDENT (Staff can only update their classroom incidents)
 // ============================================================================
 exports.updateIncident = async (req, res, next) => {
   try {
     const { id } = req.params;
     const updates = req.body;
 
-    // Don't allow changing tenantId or childId
-    delete updates.tenantId;
-    delete updates.childId;
-    delete updates.incidentNumber;
+    // Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
 
-    const incident = await IncidentReport.findOneAndUpdate(
-      { _id: id, tenantId: req.tenantId },
-      updates,
-      { new: true, runValidators: true }
-    )
-      .populate('childId', 'profile enrollment')
-      .populate('reportedBy', 'profile');
+    // Find incident and verify access
+    const existingIncident = await IncidentReport.findOne({
+      _id: id,
+      tenantId: req.tenantId
+    }).populate('childId', 'classroom');
 
-    if (!incident) {
+    if (!existingIncident) {
       return res.status(404).json({
         success: false,
         message: "Incident report not found"
       });
     }
+
+    // Verify the incident's child is in staff's classroom
+    if (existingIncident.childId.classroom?.current?.toString() !== staffClassroomId.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: "You don't have access to update this incident report"
+      });
+    }
+
+    // Don't allow changing critical fields
+    delete updates.tenantId;
+    delete updates.childId;
+    delete updates.incidentNumber;
+
+    const incident = await IncidentReport.findByIdAndUpdate(
+      id,
+      updates,
+      { new: true, runValidators: true }
+    )
+      .populate('childId', 'profile enrollment')
+      .populate('reportedBy', 'profile');
 
     res.status(200).json({
       success: true,
@@ -337,16 +381,20 @@ exports.updateIncident = async (req, res, next) => {
 };
 
 // ============================================================================
-// DELETE INCIDENT
+// DELETE INCIDENT (Staff can only delete their classroom incidents)
 // ============================================================================
 exports.deleteIncident = async (req, res, next) => {
   try {
     const { id } = req.params;
 
-    const incident = await IncidentReport.findOneAndDelete({
+    // Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
+
+    // Find incident and verify access
+    const incident = await IncidentReport.findOne({
       _id: id,
       tenantId: req.tenantId
-    });
+    }).populate('childId', 'classroom');
 
     if (!incident) {
       return res.status(404).json({
@@ -354,6 +402,16 @@ exports.deleteIncident = async (req, res, next) => {
         message: "Incident report not found"
       });
     }
+
+    // Verify the incident's child is in staff's classroom
+    if (incident.childId.classroom?.current?.toString() !== staffClassroomId.toString()) {
+      return res.status(403).json({
+        success: false,
+        message: "You don't have access to delete this incident report"
+      });
+    }
+
+    await IncidentReport.findByIdAndDelete(id);
 
     res.status(200).json({
       success: true,

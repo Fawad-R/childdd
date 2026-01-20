@@ -1,140 +1,59 @@
-// reportController.js - Updated CREATE with report generation logic
-
+// controllers/staff/report.controller.js
 const Report = require("../../models/Report");
 const Attendance = require("../../models/Attendance");
 const ActivityLog = require("../../models/Activity");
 const Child = require("../../models/Child");
 const Classroom = require("../../models/Classroom");
+const StaffProfile = require("../../models/Staff");
 const ApiError = require("../../utils/ApiError");
 const {
   getAttendanceReportData
 } = require("../../controllers/staff/attendance.controller");
-
 const {
   getActivityReportData
 } = require("../../controllers/staff/activity.controller");
 
-// Helper function to generate attendance report data
-const generateAttendanceData = async (tenantId, filters, dateRange) => {
-  const { childIds, classroomIds } = filters;
-  
-  // Build query
-  const query = {
+/**
+ * Helper function to get staff's classroom
+ */
+const getStaffClassroom = async (userId, tenantId) => {
+  const staffProfile = await StaffProfile.findOne({ 
+    userId, 
     tenantId,
-    date: {
-      $gte: new Date(dateRange.startDate),
-      $lte: new Date(dateRange.endDate)
-    }
-  };
-
-  // If specific children selected
-  if (childIds && childIds.length > 0) {
-    query.childId = { $in: childIds };
-  } 
-  // If classrooms selected, find children in those classrooms
-  else if (classroomIds && classroomIds.length > 0) {
-    const childrenInClassrooms = await Child.find({
-      tenantId,
-      "classroom.current": { $in: classroomIds }
-    }).select("_id");
-    
-    query.childId = { $in: childrenInClassrooms.map(c => c._id) };
+    status: 'active'
+  });
+  
+  if (!staffProfile) {
+    throw new ApiError(404, 'Staff profile not found');
   }
-
-  // Fetch attendance records
-  const attendance = await Attendance.find(query)
-    .populate({
-      path: "childId",
-      select: "profile.firstName profile.lastName classroom.current",
-      populate: {
-        path: "classroom.current",
-        select: "name"
-      }
-    })
-    .sort({ date: -1 });
-
-  // Calculate statistics
-  const stats = {
-    totalRecords: attendance.length,
-    present: attendance.filter(a => a.status === "present").length,
-    absent: attendance.filter(a => a.status === "absent").length,
-    late: attendance.filter(a => a.status === "late").length,
-    excused: attendance.filter(a => a.status === "excused").length,
-  };
-
-  return {
-    attendance,
-    stats,
-    summary: {
-      attendanceRate: stats.totalRecords > 0 
-        ? ((stats.present / stats.totalRecords) * 100).toFixed(2) + "%" 
-        : "0%"
-    }
-  };
+  
+  if (!staffProfile.classroom) {
+    throw new ApiError(403, 'No classroom assigned to this staff member');
+  }
+  
+  return staffProfile.classroom;
 };
 
-// Helper function to generate activity report data
-const generateActivityData = async (tenantId, filters, dateRange) => {
-  const { childIds, classroomIds } = filters;
-  
-  // Build query
-  const query = {
+/**
+ * Verify child belongs to staff's classroom
+ */
+const verifyChildInClassroom = async (childId, staffClassroomId, tenantId) => {
+  const child = await Child.findOne({
+    _id: childId,
     tenantId,
-    date: {
-      $gte: new Date(dateRange.startDate),
-      $lte: new Date(dateRange.endDate)
-    }
-  };
+    'classroom.current': staffClassroomId
+  }).populate("classroom.current", "name");
 
-  // If specific children selected
-  if (childIds && childIds.length > 0) {
-    query.childId = { $in: childIds };
-  } 
-  // If classrooms selected, find children in those classrooms
-  else if (classroomIds && classroomIds.length > 0) {
-    const childrenInClassrooms = await Child.find({
-      tenantId,
-      "classroom.current": { $in: classroomIds }
-    }).select("_id");
-    
-    query.childId = { $in: childrenInClassrooms.map(c => c._id) };
+  if (!child) {
+    throw new ApiError(404, 'Child not found in your classroom');
   }
 
-  // Fetch activity logs
-  const activities = await ActivityLog.find(query)
-    .populate({
-      path: "childId",
-      select: "profile.firstName profile.lastName classroom.current",
-      populate: {
-        path: "classroom.current",
-        select: "name"
-      }
-    })
-    .populate("recordedBy", "firstName lastName")
-    .sort({ date: -1 });
-
-  // Calculate statistics
-  const stats = {
-    totalLogs: activities.length,
-    totalMeals: activities.reduce((sum, log) => sum + (log.meals?.length || 0), 0),
-    totalNaps: activities.reduce((sum, log) => sum + (log.naps?.length || 0), 0),
-    totalActivities: activities.reduce((sum, log) => sum + (log.activities?.length || 0), 0),
-    totalDiaperChanges: activities.reduce((sum, log) => sum + (log.diaperChanges?.length || 0), 0),
-  };
-
-  return {
-    activities,
-    stats,
-    summary: {
-      averageActivitiesPerDay: (stats.totalActivities / activities.length || 0).toFixed(1),
-      averageMealsPerDay: (stats.totalMeals / activities.length || 0).toFixed(1),
-    }
-  };
+  return child;
 };
 
-
-
-// CREATE REPORT (Updated)
+// ============================================================================
+// CREATE REPORT (Staff can only create reports for their classroom children)
+// ============================================================================
 exports.createReport = async (req, res, next) => {
   try {
     const {
@@ -146,7 +65,7 @@ exports.createReport = async (req, res, next) => {
       expiresAt
     } = req.body;
 
-    const tenantId = req.user.tenantId;
+    const tenantId = req.tenantId;
     const generatedBy = req.user._id;
 
     // ---------------- VALIDATION ----------------
@@ -156,13 +75,16 @@ exports.createReport = async (req, res, next) => {
     if (!dateRange?.startDate || !dateRange?.endDate)
       throw new ApiError(400, "Date range is required");
 
-    // ---------------- VERIFY CHILD ----------------
-    const child = await Child.findOne({
-      _id: childId,
-      tenantId
-    }).populate("classroom.current", "name");
+    // ---------------- GET STAFF'S CLASSROOM ----------------
+    const staffClassroomId = await getStaffClassroom(req.user._id, tenantId);
 
-    if (!child) throw new ApiError(404, "Child not found");
+    // ---------------- VERIFY CLASSROOM MATCHES ----------------
+    if (staffClassroomId.toString() !== classId) {
+      throw new ApiError(403, "You can only create reports for your assigned classroom");
+    }
+
+    // ---------------- VERIFY CHILD IN STAFF'S CLASSROOM ----------------
+    const child = await verifyChildInClassroom(childId, staffClassroomId, tenantId);
 
     // ---------------- VERIFY CLASSROOM ----------------
     const classroom = await Classroom.findOne({
@@ -201,11 +123,8 @@ exports.createReport = async (req, res, next) => {
     const report = await Report.create({
       tenantId,
       generatedBy,
-
-      // ✅ persisted fields
       childId: child._id,
       classId: classroom._id,
-
       name: `${child.fullName} - ${type} report`,
       type,
       dateRange,
@@ -226,32 +145,21 @@ exports.createReport = async (req, res, next) => {
   }
 };
 
-
-// GET REPORT BY ID (Updated to include formatted data)
-exports.getReportById = async (req, res, next) => {
-  try {
-    const tenantId = req.user?.tenantId;
-    
-    const report = await Report.findOne({
-      _id: req.params.id,
-      tenantId
-    });
-    
-    if (!report) return next(new ApiError(404, "Report not found"));
-    
-    res.json({ success: true, data: report });
-  } catch (err) {
-    next(err);
-  }
-};
-
-// Other methods remain the same...
-// GET ALL (tenant scoped)
+// ============================================================================
+// GET ALL REPORTS (Staff can only see reports for their classroom)
+// ============================================================================
 exports.getReports = async (req, res, next) => {
   try {
-    const tenantId = req.user?.tenantId;
+    const tenantId = req.tenantId;
+    
+    // Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, tenantId);
 
-    const reports = await Report.find({ tenantId }).sort({ createdAt: -1 });
+    // Find all reports for this classroom
+    const reports = await Report.find({ 
+      tenantId,
+      classId: staffClassroomId
+    }).sort({ createdAt: -1 });
 
     res.json({ success: true, data: reports });
   } catch (err) {
@@ -259,18 +167,29 @@ exports.getReports = async (req, res, next) => {
   }
 };
 
-// Controller to get all reports by childId
+// ============================================================================
+// GET REPORTS BY CHILD (Staff can only access their classroom children)
+// ============================================================================
 exports.getReportsByChild = async (req, res, next) => {
   try {
-    const tenantId = req.user?.tenantId;   // Ensure tenant scoping
-    const  childId  = req.params.id;        // Get childId from request params
+    const tenantId = req.tenantId;
+    const childId = req.params.id;
 
     if (!childId) {
       return res.status(400).json({ success: false, message: "childId is required" });
     }
 
-    // Find reports for the child within the tenant
-    const reports = await Report.find({ tenantId, childId }).sort({ createdAt: -1 });
+    // Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, tenantId);
+
+    // Verify child is in staff's classroom
+    await verifyChildInClassroom(childId, staffClassroomId, tenantId);
+
+    // Find reports for the child
+    const reports = await Report.find({ 
+      tenantId, 
+      childId 
+    }).sort({ createdAt: -1 });
 
     res.json({ success: true, data: reports });
   } catch (err) {
@@ -278,19 +197,78 @@ exports.getReportsByChild = async (req, res, next) => {
   }
 };
 
+// ============================================================================
+// GET REPORT BY ID (Staff can only access their classroom reports)
+// ============================================================================
+exports.getReportById = async (req, res, next) => {
+  try {
+    const tenantId = req.tenantId;
+    
+    // Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, tenantId);
+    
+    const report = await Report.findOne({
+      _id: req.params.id,
+      tenantId,
+      classId: staffClassroomId // ✅ Only reports for staff's classroom
+    });
+    
+    if (!report) {
+      return next(new ApiError(404, "Report not found or you don't have access"));
+    }
+    
+    res.json({ success: true, data: report });
+  } catch (err) {
+    next(err);
+  }
+};
 
-// GET ONE
+// ============================================================================
+// GET REPORTS BY TYPE (Staff can only see their classroom reports)
+// ============================================================================
+exports.getReportsByType = async (req, res, next) => {
+  try {
+    const tenantId = req.tenantId;
+    const { type } = req.params;
 
-// UPDATE STATUS
+    // Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, tenantId);
+
+    const reports = await Report.find({ 
+      tenantId, 
+      type,
+      classId: staffClassroomId
+    });
+
+    res.json({ success: true, data: reports });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// ============================================================================
+// UPDATE STATUS (Staff can only update their classroom reports)
+// ============================================================================
 exports.updateStatus = async (req, res, next) => {
   try {
     const { status, fileUrl } = req.body;
+    
+    // Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
 
-    const report = await Report.findByIdAndUpdate(
-      req.params.id,
+    const report = await Report.findOneAndUpdate(
+      { 
+        _id: req.params.id,
+        tenantId: req.tenantId,
+        classId: staffClassroomId
+      },
       { status, fileUrl },
       { new: true }
     );
+
+    if (!report) {
+      return next(new ApiError(404, "Report not found or you don't have access"));
+    }
 
     res.json({ success: true, data: report });
   } catch (err) {
@@ -298,40 +276,50 @@ exports.updateStatus = async (req, res, next) => {
   }
 };
 
-// DOWNLOAD FILE (if fileUrl stored)
+// ============================================================================
+// DOWNLOAD REPORT (Staff can only download their classroom reports)
+// ============================================================================
 exports.downloadReport = async (req, res, next) => {
   try {
-    const report = await Report.findById(req.params.id);
-    if (!report || !report.fileUrl)
-      return next(new ApiError(404, "File not found"));
+    // Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
+    
+    const report = await Report.findOne({
+      _id: req.params.id,
+      tenantId: req.tenantId,
+      classId: staffClassroomId
+    });
 
-    // direct redirect for now
+    if (!report || !report.fileUrl) {
+      return next(new ApiError(404, "File not found or you don't have access"));
+    }
+
     return res.redirect(report.fileUrl);
   } catch (err) {
     next(err);
   }
 };
 
+// ============================================================================
+// DELETE REPORT (Staff can only delete their classroom reports)
+// ============================================================================
 exports.deleteReport = async (req, res, next) => {
   try {
-    await Report.findByIdAndDelete(req.params.id);
+    // Get staff's classroom
+    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
+    
+    const report = await Report.findOneAndDelete({
+      _id: req.params.id,
+      tenantId: req.tenantId,
+      classId: staffClassroomId
+    });
+
+    if (!report) {
+      return next(new ApiError(404, "Report not found or you don't have access"));
+    }
+
     res.json({ success: true, message: "Report deleted" });
   } catch (err) {
     next(err);
   }
 };
-
-// FILTERS
-exports.getReportsByType = async (req, res, next) => {
-  try {
-    const tenantId = req.user?.tenantId;
-    const { type } = req.params;
-
-    const reports = await Report.find({ tenantId, type });
-
-    res.json({ success: true, data: reports });
-  } catch (err) {
-    next(err);
-  }
-};
-

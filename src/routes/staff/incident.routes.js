@@ -30,6 +30,6 @@ router.delete('/:id', incidentController.deleteIncident);
 router.get('/child/:childId', incidentController.getIncidentsByChild);
 
 // Get all incidents for my children (parent dashboard)
-router.get('/my/children', incidentController.getMyChildrenIncidents);
+// router.get('/my/children', incidentController.getMyChildrenIncidents);
 
 module.exports = router;

@@ -5,29 +5,60 @@
 const express = require('express');
 const router = express.Router();
 const chatController = require('../../controllers/admin/chat.controller');
+
 // const { authenticate } = require('../../middlewares/auth.middleware');
 // const { validate } = require('../../middlewares/validate.middleware');
-// const chatValidation = require('../../validatiochat.validationns/chat.validation');
+// const chatValidation = require('../../validations/chat.validation');
 
+// ---------------------------------------------------------------------------
 // All routes require authentication
+// ---------------------------------------------------------------------------
 // router.use(authenticate);
 
-// Conversationsvalidate(chatValidation.createConversation),
+// ---------------------------------------------------------------------------
+// Conversations
+// ---------------------------------------------------------------------------
 router.get('/conversations', chatController.getConversations);
-router.post('/conversations',  chatController.createConversation);
+router.post('/conversations', chatController.createConversation);
 
+// ---------------------------------------------------------------------------
 // Messages
-router.get('/conversations/:conversationId/messages', chatController.getMessages);
-router.post('/conversations/:conversationId/messages', chatController.sendMessage);
-// , validate(chatValidation.sendMessage)
-// Message actions
-router.patch('/messages/:messageId/read', chatController.markAsRead);
-router.delete('/messages/:messageId', chatController.deleteMessage);
-router.patch('/messages/:messageId', chatController.editMessage);
-//  validate(chatValidation.editMessage)
+// ---------------------------------------------------------------------------
+router.get(
+  '/conversations/:conversationId/messages',
+  chatController.getMessages
+);
 
+router.post(
+  '/conversations/:conversationId/messages',
+  chatController.sendMessage
+);
+
+// ---------------------------------------------------------------------------
+// Message actions
+// ---------------------------------------------------------------------------
+
+// Mark messages as read (expects messageIds[] in body)
+router.patch(
+  '/conversations/:conversationId/read',
+  chatController.markAsRead
+);
+
+// Edit message
+router.patch(
+  '/messages/:messageId',
+  chatController.editMessage
+);
+
+// Delete message (soft delete)
+router.delete(
+  '/messages/:messageId',
+  chatController.deleteMessage
+);
+
+// ---------------------------------------------------------------------------
 // Contacts
+// ---------------------------------------------------------------------------
 router.get('/contacts', chatController.getContacts);
 
 module.exports = router;
-

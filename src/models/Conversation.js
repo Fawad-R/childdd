@@ -110,4 +110,4 @@ conversationSchema.virtual('activeParticipantsCount').get(function() {
   return this.participants.filter(p => p.isActive).length;
 });
 
-module.exports = mongoose.model('Conversation', conversationSchema);
+module.exports = mongoose.model('Conversationn', conversationSchema);

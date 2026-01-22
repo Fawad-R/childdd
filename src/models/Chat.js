@@ -3,6 +3,7 @@
 // ============================================================================
 
 const { default: mongoose } = require("mongoose");
+const Conversation = require('../models/Conversation');
 
 const chatMessageSchema = new mongoose.Schema({
   conversationId: {
@@ -21,6 +22,7 @@ const chatMessageSchema = new mongoose.Schema({
   // Message content
   content: {
     type: String,
+    default: '', // Add default empty string
     required: function() {
       return !this.attachments || this.attachments.length === 0;
     }
@@ -34,14 +36,17 @@ const chatMessageSchema = new mongoose.Schema({
   },
 
   // Attachments
-  attachments: [{
-    name: String,
-    url: String,
-    type: String, // image, pdf, doc, etc.
-    size: Number,
-    mimeType: String,
-    thumbnail: String // For images/videos
-  }],
+  attachments: {
+    type: [{
+      name: { type: String, required: true },
+      url: { type: String, required: true },
+      type: { type: String, required: true },
+      size: Number,
+      mimeType: String,
+      thumbnail: String
+    }],
+    default: [] // Add default empty array
+  },
 
   // Reply/Thread support
   replyTo: {
@@ -121,20 +126,34 @@ chatMessageSchema.index({ 'readBy.userId': 1 });
 
 // Pre-save hook to update conversation's last message
 chatMessageSchema.post('save', async function() {
-  if (!this.isDeleted) {
-    await mongoose.model('Conversation').findByIdAndUpdate(
-      this.conversationId,
-      {
-        lastMessage: {
-          content: this.content,
-          senderId: this.sender,
-          timestamp: this.createdAt,
-          type: this.messageType
-        }
+  try {
+    if (!this.isDeleted) {
+      // Get a plain content string for the lastMessage
+      let displayContent = this.content;
+      
+      // If no text content but has attachments, create a descriptive message
+      if (!displayContent && this.attachments && this.attachments.length > 0) {
+        const attachmentType = this.attachments[0].type || 'file';
+        displayContent = `Sent ${this.attachments.length} ${attachmentType}(s)`;
       }
-    );
+      
+      await Conversation.findByIdAndUpdate(
+        this.conversationId,
+        {
+          lastMessage: {
+            content: displayContent || '', // Ensure it's always a string
+            senderId: this.sender,
+            timestamp: this.createdAt,
+            type: this.messageType
+          }
+        },
+        { runValidators: false } // Skip validation on update
+      );
+    }
+  } catch (error) {
+    console.error('Error updating conversation lastMessage:', error);
+    // Don't throw error to prevent message save from failing
   }
 });
 
 module.exports = mongoose.model('ChatMessage', chatMessageSchema);
-

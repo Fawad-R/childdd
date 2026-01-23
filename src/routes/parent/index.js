@@ -17,6 +17,7 @@ const enrollmentRoutes = require('./enrollment.routes');
 const attendanceRoutes = require('../staff/attendance.routes');
 const activityRoutes = require('../staff/activity.routes');
 const incidentRoutes = require('./incident.routes');
+const chatRoutes = require('../admin/chat.routes');
 
 
 // Apply middleware
@@ -37,5 +38,7 @@ router.use('/enrollments', enrollmentRoutes);
 router.use('/attendance', attendanceRoutes);
 router.use('/activities', activityRoutes);
 router.use('/incidents', incidentRoutes);
+router.use('/chat', chatRoutes);
+
 
 module.exports = router;

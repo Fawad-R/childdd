@@ -19,6 +19,7 @@ const reportRouter = require('./report.routes');
 
 // const classroomRoutes = require('../admin/classroom.routes');
 const classroomRoutes = require('./classroom.routes');
+const chatRoutes = require('../admin/chat.routes');
 
 
 // Apply middleware
@@ -37,5 +38,6 @@ router.use('/children', childrenRoutes);
 router.use('/time-tracking', timeTrackingRoutes);
 router.use('/reports', reportRouter);
 router.use('/classrooms', classroomRoutes);
+router.use('/chat', chatRoutes);
 
 module.exports = router;

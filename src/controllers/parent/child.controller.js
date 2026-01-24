@@ -548,3 +548,39 @@ exports.updateMyChild = async (req, res, next) => {
     next(err);
   }
 };
+
+exports.deleteChild = async (req, res, next) => {
+  try {
+    const parentId = req.user._id;
+    const tenantId = req.user.tenantId;
+    const childId = req.params.id;
+
+    // Check child exists AND belongs to this parent
+    const child = await Child.findOne({
+      _id: childId,
+      tenantId,
+      'parents.userId': parentId,
+    });
+
+    if (!child) {
+      return next(
+        new ApiError(404, 'Child not found or you do not have access')
+      );
+    }
+
+    // Delete child
+    await Child.deleteOne({ _id: childId });
+
+    // Update tenant children count
+    await Tenant.findByIdAndUpdate(tenantId, {
+      $inc: { 'currentCounts.children': -1 },
+    });
+
+    res.status(200).json({
+      success: true,
+      message: 'Child deleted successfully',
+    });
+  } catch (error) {
+    next(error);
+  }
+};

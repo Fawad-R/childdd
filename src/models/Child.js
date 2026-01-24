@@ -12,6 +12,7 @@ const childSchema = new mongoose.Schema({
   profile: {
     firstName: { type: String, required: true },
     lastName: { type: String, required: true },
+    address: { type: String },
     dateOfBirth: { type: Date, required: true },
     gender: {
       type: String,

@@ -5,180 +5,213 @@
 const { default: mongoose } = require("mongoose");
 
 // ============================================================================
-const tenantSchema = new mongoose.Schema({
-  // Basic Information
-  name: {
-    type: String,
-    required: true,
-    trim: true
-  },
-  
-  subdomain: {
-    type: String,
-    required: true,
-    unique: true,
-    lowercase: true
-  },
-  
-  // Location
-  location: {
-    address: String,
-    city: String,
-    state: String,
-    zipCode: String,
-    country: String,
-    coordinates: {
-      lat: Number,
-      lng: Number
-    }
-  },
-  
-  // Contact Information
-  contact: {
-    email: {
+const tenantSchema = new mongoose.Schema(
+  {
+    name: {
       type: String,
-      required: true
-    },
-    phone: {
-      type: String,
-      required: true
-    },
-    website: String
-  },
-  
-  // Approval Status (for Daycare Approval)
-  approvalStatus: {
-    type: String,
-    enum: ['pending', 'approved', 'rejected', 'under_review'],
-    default: 'pending'
-  },
-  
-  // Operational Status
-  status: {
-    type: String,
-    enum: ['active', 'inactive', 'suspended', 'cancelled'],
-    default: 'inactive' // Becomes active after approval
-  },
-  
-  // Subscription Plan
-  plan: {
-    type: String,
-    enum: ['free', 'basic', 'pro', 'enterprise'],
-    default: 'basic'
-  },
-  
-  // Expected Capacity (from Daycare Approval form)
-  capacity: {
-    expectedStaff: {
-      type: Number,
       required: true,
-      default: 0
+      trim: true,
     },
-    expectedChildren: {
-      type: Number,
+
+    subdomain: {
+      type: String,
       required: true,
-      default: 0
+      unique: true,
+      lowercase: true,
     },
-    expectedAdmins: {
-      type: Number,
-      default: 1
-    }
-  },
-  
-  // Current Counts (actual usage)
-  currentCounts: {
-    staff: { type: Number, default: 0 },
-    children: { type: Number, default: 0 },
-    admins: { type: Number, default: 0 }
-  },
-  
-  // Pricing Model (Set by SuperAdmin)
-  pricing: {
-    pricePerStaff: { type: Number, default: 50 },
-    pricePerChild: { type: Number, default: 20 },
-    pricePerAdmin: { type: Number, default: 75 },
-    currency: { type: String, default: 'USD' }
-  },
-  
-  // Billing Settings
-  billing: {
-    billingCycle: {
+
+    stripe: {
+      accountId: String, // Stripe Connect account ID
+      accountStatus: {
+        type: String,
+        enum: ["pending", "active", "restricted", "disabled"],
+        default: "pending",
+      },
+      onboardingCompleted: { type: Boolean, default: false },
+      chargesEnabled: { type: Boolean, default: false },
+      payoutsEnabled: { type: Boolean, default: false },
+      detailsSubmitted: { type: Boolean, default: false },
+    },
+
+    platformSubscription: {
+      stripeSubscriptionId: String,
+      stripePriceId: String,
+      status: {
+        type: String,
+        enum: ["active", "past_due", "canceled", "incomplete", "trialing"],
+        default: "trialing",
+      },
+      currentPeriodStart: Date,
+      currentPeriodEnd: Date,
+      cancelAtPeriodEnd: Boolean,
+      trialEnd: Date,
+    },
+
+    // Location
+    location: {
+      address: String,
+      city: String,
+      state: String,
+      zipCode: String,
+      country: String,
+      coordinates: {
+        lat: Number,
+        lng: Number,
+      },
+    },
+
+    // Contact Information
+    contact: {
+      email: {
+        type: String,
+        required: true,
+      },
+      phone: {
+        type: String,
+        required: true,
+      },
+      website: String,
+    },
+
+    // Approval Status (for Daycare Approval)
+    approvalStatus: {
       type: String,
-      enum: ['monthly', 'yearly'],
-      default: 'monthly'
+      enum: ["pending", "approved", "rejected", "under_review"],
+      default: "pending",
     },
-    nextBillingDate: Date,
-    lastBillingDate: Date,
-    paymentMethod: String,
-    // Stripe customer ID for payment processing
-    stripeCustomerId: String,
-    stripeSubscriptionId: String
-  },
-  
-  // Features enabled for this tenant
-  features: [{
-    name: String,
-    enabled: { type: Boolean, default: true },
-    limit: Number
-  }],
-  
-  // Settings & Limits
-  settings: {
-    maxStorage: { type: Number, default: 1024 }, // MB
-    allowedFileTypes: [String],
-    timezone: { type: String, default: 'UTC' }
-  },
-  
-  // Branding
-  branding: {
-    logo: String,
-    primaryColor: String,
-    secondaryColor: String
-  },
-  
-  // Owner (Primary Admin)
-  owner: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User'
-  },
-  
-  // Approval Information
-  approvedAt: Date,
-  approvedBy: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'User'
-  },
-  rejectionReason: String,
-  
-  // Activity Tracking
-  lastActivity: Date,
-  
-  // Documents submitted during approval
-  documents: [{
-    type: {
+
+    // Operational Status
+    status: {
       type: String,
-      enum: ['license', 'insurance', 'certification', 'other']
+      enum: ["active", "inactive", "suspended", "cancelled"],
+      default: "inactive", // Becomes active after approval
     },
-    name: String,
-    url: String,
-    uploadedAt: Date
-  }]
-}, {
-  timestamps: true // createdAt = joinedDate
-});
+
+    // Subscription Plan
+    plan: {
+      type: String,
+      enum: ["free", "basic", "pro", "enterprise"],
+      default: "basic",
+    },
+
+    // Expected Capacity (from Daycare Approval form)
+    capacity: {
+      expectedStaff: {
+        type: Number,
+        required: true,
+        default: 0,
+      },
+      expectedChildren: {
+        type: Number,
+        required: true,
+        default: 0,
+      },
+      expectedAdmins: {
+        type: Number,
+        default: 1,
+      },
+    },
+
+    // Current Counts (actual usage)
+    currentCounts: {
+      staff: { type: Number, default: 0 },
+      children: { type: Number, default: 0 },
+      admins: { type: Number, default: 0 },
+    },
+
+    // Pricing Model (Set by SuperAdmin)
+    pricing: {
+      pricePerStaff: { type: Number, default: 50 },
+      pricePerChild: { type: Number, default: 20 },
+      pricePerAdmin: { type: Number, default: 75 },
+      currency: { type: String, default: "USD" },
+    },
+
+    // Billing Settings
+    billing: {
+      billingCycle: {
+        type: String,
+        enum: ["monthly", "yearly"],
+        default: "monthly",
+      },
+      nextBillingDate: Date,
+      lastBillingDate: Date,
+      paymentMethod: String,
+      // Stripe customer ID for payment processing
+      stripeCustomerId: String,
+      stripeSubscriptionId: String,
+    },
+
+    // Features enabled for this tenant
+    features: [
+      {
+        name: String,
+        enabled: { type: Boolean, default: true },
+        limit: Number,
+      },
+    ],
+
+    // Settings & Limits
+    settings: {
+      maxStorage: { type: Number, default: 1024 }, // MB
+      allowedFileTypes: [String],
+      timezone: { type: String, default: "UTC" },
+    },
+
+    // Branding
+    branding: {
+      logo: String,
+      primaryColor: String,
+      secondaryColor: String,
+    },
+
+    // Owner (Primary Admin)
+    owner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
+
+    // Approval Information
+    approvedAt: Date,
+    approvedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
+    rejectionReason: String,
+
+    // Activity Tracking
+    lastActivity: Date,
+
+    // Documents submitted during approval
+    documents: [
+      {
+        type: {
+          type: String,
+          enum: ["license", "insurance", "certification", "other"],
+        },
+        name: String,
+        url: String,
+        uploadedAt: Date,
+      },
+    ],
+  },
+  {
+    timestamps: true, // createdAt = joinedDate
+  },
+);
 
 // Indexes
 tenantSchema.index({ subdomain: 1 });
 tenantSchema.index({ approvalStatus: 1 });
 tenantSchema.index({ status: 1 });
-tenantSchema.index({ 'contact.email': 1 });
+tenantSchema.index({ "contact.email": 1 });
 
 // Virtual for monthly bill calculation
-tenantSchema.virtual('monthlyBill').get(function() {
+tenantSchema.virtual("monthlyBill").get(function () {
   const staffCost = this.currentCounts.staff * this.pricing.pricePerStaff;
   const childCost = this.currentCounts.children * this.pricing.pricePerChild;
   const adminCost = this.currentCounts.admins * this.pricing.pricePerAdmin;
   return staffCost + childCost + adminCost;
 });
 
-module.exports = mongoose.model('Tenant', tenantSchema);
+module.exports = mongoose.model("Tenant", tenantSchema);

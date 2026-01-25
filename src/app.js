@@ -9,6 +9,8 @@ const rateLimit = require('express-rate-limit');
 const routes = require('./routes/index');
 const { errorHandler } = require('./middlewares/errorHandler');
 const ApiError = require('./utils/ApiError');
+const webhookController = require('./controllers/webhook.controller');
+const { asyncHandler } = require('./middlewares/asyncHandler');
 
 const app = express();
 
@@ -21,7 +23,11 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization','x-user-role']
 }));
 
-
+app.post(
+  '/api/v1/payments/webhook',
+  express.raw({ type: 'application/json' }),
+  asyncHandler(webhookController.handleStripeWebhook)
+);
 // Rate limiting
 // const limiter = rateLimit({
 //   windowMs: 15 * 60 * 1000, // 15 minutes

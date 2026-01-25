@@ -65,7 +65,17 @@ const userSchema = new mongoose.Schema({
       return this.role === 'admin' ? 'pending' : 'approved';
     }
   },
-  
+   
+  stripe: {
+    customerId: String, // Stripe customer ID
+    paymentMethods: [{
+      id: String,
+      type: String, // 'card', 'bank_account'
+      last4: String,
+      brand: String,
+      isDefault: Boolean
+    }]
+  },
   isActive: {
     type: Boolean,
     default: true

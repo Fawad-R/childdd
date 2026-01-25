@@ -4,7 +4,9 @@ const logger = require('./src/utils/logger');
 const connectDB = require('./src/config/database');
 const app = require('./src/app');
 const { initSocket } = require('./src/config/socket'); // Import socket config
+const billingCronJobs = require('./src/jobs/billing.cron');
 
+// After database connection
 // Load environment variables
 dotenv.config();
 
@@ -35,6 +37,7 @@ const startServer = async () => {
 };
 
 startServer();
+billingCronJobs.startAll();
 
 /**
  * Graceful shutdown

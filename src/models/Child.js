@@ -132,7 +132,36 @@ const childSchema = new mongoose.Schema({
       default: 'monthly'
     }
   },
+    // Billing Information
+  tuitionFee: {
+    type: Number,
+    default: 1000, // Monthly tuition fee
+    required: true
+  },
+  monthlyFee: {
+    type: Number,
+    default: 1000 // Alias for tuitionFee
+  },
+  enrollmentFee: {
+    type: Number,
+    default: 0 // One-time enrollment fee
+  },
+  billingCycle: {
+    type: String,
+    enum: ['monthly', 'weekly', 'yearly'],
+    default: 'monthly'
+  },
+  
+  // Status
+  status: {
+    type: String,
+    enum: ['active', 'inactive', 'graduated', 'pending'],
+    default: 'active'
+  },
+  
+  // Additional Info
   notes: String,
+  
   status: {
     type: String,
     enum: ['active', 'inactive'],

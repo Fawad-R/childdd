@@ -1,8 +1,7 @@
-// ================================================================
-// src/controllers/parent/invoice.controller.js
-// ================================================================
 const ParentInvoice = require('../models/Billing');
+const Child = require('../models/Child');
 const Payment = require('../models/Payment');
+const billingService = require('../services/billing.service');
 const ApiError = require('../utils/ApiError');
 const { successResponse } = require('../utils/responseHandler');
 
@@ -28,7 +27,7 @@ class InvoiceController {
     }
 
     const invoices = await ParentInvoice.find(query)
-      .populate('childId', 'firstName lastName')
+      .populate('childId', 'firstName lastName avatar profile')
       .sort({ createdAt: -1 })
       .limit(parseInt(limit))
       .skip((parseInt(page) - 1) * parseInt(limit));
@@ -96,7 +95,7 @@ class InvoiceController {
       _id: invoiceId,
       parentId: req.user._id
     })
-      .populate('childId', 'firstName lastName')
+      .populate('childId', 'firstName lastName avatar profile')
       .populate('tenantId', 'name');
 
     if (!invoice) {
@@ -105,30 +104,115 @@ class InvoiceController {
 
     successResponse(res, invoice);
   }
+
+  /**
+   * Request initial invoice for newly enrolled child
+   */
+  async requestInitialInvoice(req, res) {
+    const { childId } = req.params;
+    const parentId = req.user._id;
+
+    // Verify child belongs to parent
+    const child = await Child.findOne({
+      _id: childId,
+      parentId: parentId
+    }).populate('tenantId');
+
+    if (!child) {
+      throw new ApiError(404, 'Child not found or does not belong to you');
+    }
+
+    // Check if child already has an invoice
+    const existingInvoice = await ParentInvoice.findOne({
+      childId: childId,
+      parentId: parentId
+    });
+
+    if (existingInvoice) {
+      throw new ApiError(400, 'Invoice already exists for this child');
+    }
+
+    // Get current date for billing period
+    const now = new Date();
+    const currentMonth = now.getMonth();
+    const currentYear = now.getFullYear();
+
+    // Calculate billing period (current month)
+    const startDate = new Date(currentYear, currentMonth, 1);
+    const endDate = new Date(currentYear, currentMonth + 1, 0);
+
+    // Get tuition fee from child or use default
+    const tuitionFee = child.tuitionFee || child.monthlyFee || 1000;
+
+    // Prepare line items
+    const lineItems = [
+      {
+        description: `Monthly Tuition - ${child.firstName} ${child.lastName}`,
+        quantity: 1,
+        rate: tuitionFee,
+        amount: tuitionFee,
+        category: 'tuition'
+      }
+    ];
+
+    // Add enrollment fee if applicable (first time)
+    const enrollmentFee = child.enrollmentFee || 0;
+    if (enrollmentFee > 0) {
+      lineItems.push({
+        description: 'One-time Enrollment Fee',
+        quantity: 1,
+        rate: enrollmentFee,
+        amount: enrollmentFee,
+        category: 'other'
+      });
+    }
+
+    // Create invoice using billing service
+    const invoice = await billingService.createParentInvoice({
+      tenantId: child.tenantId._id,
+      parentId: parentId,
+      childId: childId,
+      billingPeriod: {
+        startDate,
+        endDate
+      },
+      lineItems,
+      dueDate: new Date(currentYear, currentMonth + 1, 5), // Due 5th of next month
+      notes: 'Initial invoice for enrollment',
+      generatedBy: parentId // Parent requested
+    });
+
+    successResponse(res, invoice, 'Invoice generated successfully', 201);
+  }
+
+  /**
+   * Get children without invoices (for parent)
+   */
+  async getChildrenWithoutInvoices(req, res) {
+    const parentId = req.user._id;
+
+    // Get all parent's children
+    const children = await Child.find({
+      parentId,
+      status: 'active'
+    });
+
+    // Get all invoices for this parent
+    const invoices = await ParentInvoice.find({
+      parentId
+    }).select('childId');
+
+    const childrenWithInvoices = new Set(
+      invoices.map(inv => inv.childId.toString())
+    );
+
+    // Filter children without invoices
+    const childrenWithoutInvoices = children.filter(
+      child => !childrenWithInvoices.has(child._id.toString())
+    );
+
+    successResponse(res, childrenWithoutInvoices);
+  }
 }
 
 module.exports = new InvoiceController();
-
-
-// // ================================================================
-// // src/routes/parent/payment.routes.js
-// // ================================================================
-// const express = require('express');
-// const router = express.Router();
-// const paymentController = require('../controllers/parent/payment.controller');
-// const { authenticate, authorize } = require('../middlewares/auth');
-// const { asyncHandler } = require('../middlewares/asyncHandler');
-// // authorize('parent')
-// router.use(authenticate, );
-
-// /**
-//  * Get payment history
-//  */
-// router.get('/', asyncHandler(paymentController.getPaymentHistory));
-
-// /**
-//  * Download receipt
-//  */
-// router.get('/:paymentId/receipt', asyncHandler(paymentController.downloadReceipt));
-
-// module.exports = router;

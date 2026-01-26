@@ -70,7 +70,8 @@ const userSchema = new mongoose.Schema({
     customerId: String, // Stripe customer ID
     paymentMethods: [{
       id: String,
-      type: String, // 'card', 'bank_account'
+      // type: String, // 'card', 'bank_account'
+       type: { type: String },
       last4: String,
       brand: String,
       isDefault: Boolean

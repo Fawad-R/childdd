@@ -55,7 +55,7 @@ class BillingCronJobs {
       try {
         logger.info('Sending payment reminders');
 
-        const ParentInvoice = require('../models/ParentInvoice');
+        const ParentInvoice = require('../models/Billing');
         
         // Find invoices due in 3 days
         const threeDaysFromNow = new Date();

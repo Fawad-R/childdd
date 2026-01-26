@@ -1,8 +1,10 @@
 // src/controllers/payment.controller.js
-const stripeService = require('../../services/stripe.service');
-const ApiError = require('../../utils/ApiError');
-const { successResponse } = require('../../utils/responseHandler');
-    const User = require('../../models/User');
+const stripeService = require("../../services/stripe.service");
+const ApiError = require("../../utils/ApiError");
+const { successResponse } = require("../../utils/responseHandler");
+const User = require("../../models/User");
+const Payment = require("../../models/Payment");
+const ParentInvoice = require("../../models/Billing");
 
 class PaymentController {
   /**
@@ -16,7 +18,7 @@ class PaymentController {
    */
   async createCustomer(req, res) {
     const customer = await stripeService.createCustomer(req.user._id);
-    successResponse(res, customer, 'Customer created successfully');
+    successResponse(res, customer, "Customer created successfully");
   }
 
   /**
@@ -24,17 +26,17 @@ class PaymentController {
    */
   async addPaymentMethod(req, res) {
     const { paymentMethodId } = req.body;
-    
+
     if (!paymentMethodId) {
-      throw new ApiError(400, 'Payment method ID is required');
+      throw new ApiError(400, "Payment method ID is required");
     }
 
     const paymentMethod = await stripeService.addPaymentMethod(
       req.user._id,
-      paymentMethodId
+      paymentMethodId,
     );
 
-    successResponse(res, paymentMethod, 'Payment method added successfully');
+    successResponse(res, paymentMethod, "Payment method added successfully");
   }
 
   /**
@@ -42,7 +44,7 @@ class PaymentController {
    */
   async getPaymentMethods(req, res) {
     const paymentMethods = await stripeService.getPaymentMethods(req.user._id);
-    successResponse(res, paymentMethods, 'Payment methods retrieved');
+    successResponse(res, paymentMethods, "Payment methods retrieved");
   }
 
   /**
@@ -52,15 +54,15 @@ class PaymentController {
     const { paymentMethodId } = req.body;
 
     if (!paymentMethodId) {
-      throw new ApiError(400, 'Payment method ID is required');
+      throw new ApiError(400, "Payment method ID is required");
     }
 
     const user = await stripeService.setDefaultPaymentMethod(
       req.user._id,
-      paymentMethodId
+      paymentMethodId,
     );
 
-    successResponse(res, user, 'Default payment method updated');
+    successResponse(res, user, "Default payment method updated");
   }
 
   /**
@@ -71,10 +73,10 @@ class PaymentController {
 
     const user = await stripeService.removePaymentMethod(
       req.user._id,
-      paymentMethodId
+      paymentMethodId,
     );
 
-    successResponse(res, user, 'Payment method removed');
+    successResponse(res, user, "Payment method removed");
   }
 
   /**
@@ -92,13 +94,17 @@ class PaymentController {
 
     const paymentIntent = await stripeService.createParentPaymentIntent(
       invoiceId,
-      paymentMethodId
+      paymentMethodId,
     );
 
-    successResponse(res, {
-      clientSecret: paymentIntent.client_secret,
-      paymentIntentId: paymentIntent.id
-    }, 'Payment intent created');
+    successResponse(
+      res,
+      {
+        clientSecret: paymentIntent.client_secret,
+        paymentIntentId: paymentIntent.id,
+      },
+      "Payment intent created",
+    );
   }
 
   /**
@@ -108,12 +114,13 @@ class PaymentController {
     const { paymentIntentId } = req.body;
 
     if (!paymentIntentId) {
-      throw new ApiError(400, 'Payment intent ID is required');
+      throw new ApiError(400, "Payment intent ID is required");
     }
 
-    const paymentIntent = await stripeService.confirmParentPayment(paymentIntentId);
+    const paymentIntent =
+      await stripeService.confirmParentPayment(paymentIntentId);
 
-    successResponse(res, paymentIntent, 'Payment confirmed');
+    successResponse(res, paymentIntent, "Payment confirmed");
   }
 
   /**
@@ -129,12 +136,12 @@ class PaymentController {
     const tenantId = req.user.tenantId;
 
     if (!tenantId) {
-      throw new ApiError(400, 'User not associated with a tenant');
+      throw new ApiError(400, "User not associated with a tenant");
     }
 
     const account = await stripeService.createConnectAccount(tenantId);
 
-    successResponse(res, account, 'Connect account created');
+    successResponse(res, account, "Connect account created");
   }
 
   /**
@@ -145,16 +152,16 @@ class PaymentController {
     const { returnUrl, refreshUrl } = req.body;
 
     if (!returnUrl || !refreshUrl) {
-      throw new ApiError(400, 'Return URL and Refresh URL are required');
+      throw new ApiError(400, "Return URL and Refresh URL are required");
     }
 
     const accountLink = await stripeService.createAccountLink(
       tenantId,
       returnUrl,
-      refreshUrl
+      refreshUrl,
     );
 
-    successResponse(res, accountLink, 'Account link created');
+    successResponse(res, accountLink, "Account link created");
   }
 
   /**
@@ -165,7 +172,7 @@ class PaymentController {
 
     const tenant = await stripeService.updateAccountStatus(tenantId);
 
-    successResponse(res, tenant.stripe, 'Account status updated');
+    successResponse(res, tenant.stripe, "Account status updated");
   }
 
   /**
@@ -176,7 +183,7 @@ class PaymentController {
 
     const balance = await stripeService.getAccountBalance(tenantId);
 
-    successResponse(res, balance, 'Account balance retrieved');
+    successResponse(res, balance, "Account balance retrieved");
   }
 
   /**
@@ -192,19 +199,24 @@ class PaymentController {
     const { tenantId, priceId } = req.body;
 
     if (!priceId) {
-      throw new ApiError(400, 'Price ID is required');
+      throw new ApiError(400, "Price ID is required");
     }
 
     const subscription = await stripeService.createTenantSubscription(
       tenantId,
-      priceId
+      priceId,
     );
 
-    successResponse(res, {
-      subscriptionId: subscription.id,
-      clientSecret: subscription.latest_invoice?.payment_intent?.client_secret,
-      status: subscription.status
-    }, 'Subscription created');
+    successResponse(
+      res,
+      {
+        subscriptionId: subscription.id,
+        clientSecret:
+          subscription.latest_invoice?.payment_intent?.client_secret,
+        status: subscription.status,
+      },
+      "Subscription created",
+    );
   }
 
   /**
@@ -215,15 +227,15 @@ class PaymentController {
     const { priceId } = req.body;
 
     if (!priceId) {
-      throw new ApiError(400, 'Price ID is required');
+      throw new ApiError(400, "Price ID is required");
     }
 
     const subscription = await stripeService.updateTenantSubscription(
       tenantId,
-      priceId
+      priceId,
     );
 
-    successResponse(res, subscription, 'Subscription updated');
+    successResponse(res, subscription, "Subscription updated");
   }
 
   /**
@@ -235,10 +247,10 @@ class PaymentController {
 
     const subscription = await stripeService.cancelTenantSubscription(
       tenantId,
-      immediately
+      immediately,
     );
 
-    successResponse(res, subscription, 'Subscription cancelled');
+    successResponse(res, subscription, "Subscription cancelled");
   }
 
   /**
@@ -247,12 +259,17 @@ class PaymentController {
   async createTenantPaymentIntent(req, res) {
     const { billingId } = req.params;
 
-    const paymentIntent = await stripeService.createTenantPaymentIntent(billingId);
+    const paymentIntent =
+      await stripeService.createTenantPaymentIntent(billingId);
 
-    successResponse(res, {
-      clientSecret: paymentIntent.client_secret,
-      paymentIntentId: paymentIntent.id
-    }, 'Payment intent created');
+    successResponse(
+      res,
+      {
+        clientSecret: paymentIntent.client_secret,
+        paymentIntentId: paymentIntent.id,
+      },
+      "Payment intent created",
+    );
   }
 
   /**
@@ -271,10 +288,10 @@ class PaymentController {
     const refund = await stripeService.processRefund(
       paymentIntentId,
       amount,
-      reason
+      reason,
     );
 
-    successResponse(res, refund, 'Refund processed');
+    successResponse(res, refund, "Refund processed");
   }
 
   /**
@@ -287,7 +304,7 @@ class PaymentController {
    * Create setup intent
    */
   async createSetupIntent(req, res) {
-    const stripe = require('stripe')(process.env.STRIPE_SECRET_KEY);
+    const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
 
     const user = await User.findById(req.user._id);
 
@@ -298,15 +315,84 @@ class PaymentController {
 
     const setupIntent = await stripe.setupIntents.create({
       customer: user.stripe.customerId,
-      payment_method_types: ['card'],
+      payment_method_types: ["card"],
       metadata: {
-        userId: req.user._id.toString()
-      }
+        userId: req.user._id.toString(),
+      },
+    });
+
+    successResponse(
+      res,
+      {
+        clientSecret: setupIntent.client_secret,
+      },
+      "Setup intent created",
+    );
+  }
+
+  // Download Reciept
+  async getPaymentHistory(req, res) {
+    const { limit = 50, page = 1 } = req.query;
+
+    // Find all invoices for this parent
+    const invoices = await ParentInvoice.find({
+      parentId: req.user._id,
+    }).select("_id");
+
+    const invoiceIds = invoices.map((inv) => inv._id);
+
+    // Find payments for these invoices
+    const payments = await Payment.find({
+      invoiceId: { $in: invoiceIds },
+      invoiceModel: "ParentInvoice",
+      status: "completed",
+    })
+      .sort({ paymentDate: -1 })
+      .limit(parseInt(limit))
+      .skip((parseInt(page) - 1) * parseInt(limit));
+
+    const total = await Payment.countDocuments({
+      invoiceId: { $in: invoiceIds },
+      invoiceModel: "ParentInvoice",
+      status: "completed",
     });
 
     successResponse(res, {
-      clientSecret: setupIntent.client_secret
-    }, 'Setup intent created');
+      payments,
+      pagination: {
+        total,
+        page: parseInt(page),
+        pages: Math.ceil(total / parseInt(limit)),
+      },
+    });
+  }
+
+  /**
+   * Download receipt
+   */
+
+  async downloadReceipt(req, res) {
+    const { paymentId } = req.params;
+
+    const payment = await Payment.findById(paymentId).populate("invoiceId");
+
+    if (!payment) {
+      throw new ApiError(404, "Payment not found");
+    }
+
+    // Verify this payment belongs to the parent
+    if (payment.invoiceId.parentId.toString() !== req.user._id.toString()) {
+      throw new ApiError(403, "Access denied");
+    }
+
+    // If we have a Stripe receipt URL, redirect to it
+    if (payment.receiptUrl) {
+      return res.redirect(payment.receiptUrl);
+    }
+
+    // Otherwise, generate a PDF receipt
+    // TODO: Implement PDF generation
+    throw new ApiError(404, "Receipt not available");
   }
 }
 

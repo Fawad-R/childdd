@@ -15,6 +15,7 @@ const parentRoutes = require('./parent');
 const sharedRoutes = require('./shared');
 const uploadRoutes = require('./upload.routes');
 const paymentRoutes = require('./payment.routes');
+const invoiceRoutes = require('./parent/invoice.routes');
 
 // Public routes
 router.use('/auth', authRoutes);
@@ -26,6 +27,9 @@ router.use('/staff', staffRoutes);
 router.use('/parent', parentRoutes);
 router.use('/shared', sharedRoutes);
 router.use('/upload', uploadRoutes);
-router.use('/payment', paymentRoutes);
+// router.use('/parent/payments', paymentRoutes);
+// router.use('/parent/invoices', invoiceRoutes);
+router.use('/payments', paymentRoutes);
+router.use('/invoices', invoiceRoutes);
 
 module.exports = router;

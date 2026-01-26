@@ -48,6 +48,11 @@ router.get('/payment-methods',
   asyncHandler(paymentController.getPaymentMethods)
 );
 
+router.get('/payment-history',
+  authenticate,
+  asyncHandler(paymentController.getPaymentHistory)
+);
+
 router.put('/payment-methods/default',
   authenticate,
   asyncHandler(paymentController.setDefaultPaymentMethod)

@@ -109,14 +109,17 @@ class InvoiceController {
    * Request initial invoice for newly enrolled child
    */
   async requestInitialInvoice(req, res) {
+    console.log('Requesting initial invoice',req.params,req.user);
     const { childId } = req.params;
-    const parentId = req.user._id;
+    // const parentId = req.user._id;
+    const parentId = req.user.id;
 
     // Verify child belongs to parent
     const child = await Child.findOne({
       _id: childId,
-      parentId: parentId
-    }).populate('tenantId');
+      'parents.userId': parentId
+    });
+    console.log('Requesting initial invoice child',child);
 
     if (!child) {
       throw new ApiError(404, 'Child not found or does not belong to you');

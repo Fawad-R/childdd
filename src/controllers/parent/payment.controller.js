@@ -88,24 +88,65 @@ class PaymentController {
   /**
    * Create payment intent for parent invoice
    */
-  async createParentPaymentIntent(req, res) {
-    const { invoiceId } = req.params;
-    const { paymentMethodId } = req.body;
+  // async createParentPaymentIntent(req, res) {
+  //   const { invoiceId } = req.params;
+  //   const { paymentMethodId } = req.body;
 
-    const paymentIntent = await stripeService.createParentPaymentIntent(
-      invoiceId,
-      paymentMethodId,
-    );
+  //   const paymentIntent = await stripeService.createParentPaymentIntent(
+  //     invoiceId,
+  //     paymentMethodId,
+  //   );
 
-    successResponse(
-      res,
-      {
-        clientSecret: paymentIntent.client_secret,
-        paymentIntentId: paymentIntent.id,
-      },
-      "Payment intent created",
-    );
+  //   successResponse(
+  //     res,
+  //     {
+  //       clientSecret: paymentIntent.client_secret,
+  //       paymentIntentId: paymentIntent.id,
+  //     },
+  //     "Payment intent created",
+  //   );
+  // }
+  // src/controllers/payment.controller.js
+
+async createParentPaymentIntent(req, res) {
+  const { invoiceId } = req.params;
+  let { paymentMethodId } = req.body;
+
+  // Find the invoice
+  const invoice = await ParentInvoice.findById(invoiceId)
+    .populate('parentId');
+
+  if (!invoice) {
+    throw new ApiError(404, 'Invoice not found');
   }
+
+  // Verify invoice belongs to the requesting user
+  if (invoice.parentId._id.toString() !== req.user._id.toString()) {
+    throw new ApiError(403, 'Access denied');
+  }
+
+  // If no payment method provided, use default
+  if (!paymentMethodId) {
+    const parent = await User.findById(req.user._id);
+    console.log('Parent user data:', parent,parent.stripe?.paymentMethods);
+    // paymentMethodId = parent.stripe?.defaultPaymentMethod;
+    paymentMethodId = parent.stripe?.paymentMethods[0]?.id;
+
+    if (!paymentMethodId) {
+      throw new ApiError(400, 'No payment method available. Please add a payment method first.');
+    }
+  }
+
+  const paymentIntent = await stripeService.createParentPaymentIntent(
+    invoiceId,
+    paymentMethodId
+  );
+
+  successResponse(res, {
+    clientSecret: paymentIntent.client_secret,
+    paymentIntentId: paymentIntent.id,
+  }, 'Payment intent created');
+}
 
   /**
    * Confirm parent payment
@@ -338,8 +379,9 @@ class PaymentController {
     const invoices = await ParentInvoice.find({
       parentId: req.user._id,
     }).select("_id");
-
+    console.log('invoices',invoices)
     const invoiceIds = invoices.map((inv) => inv._id);
+    console.log('invoices ids',invoiceIds)
 
     // Find payments for these invoices
     const payments = await Payment.find({
@@ -351,11 +393,17 @@ class PaymentController {
       .limit(parseInt(limit))
       .skip((parseInt(page) - 1) * parseInt(limit));
 
+    console.log('payments',payments)
+
+
     const total = await Payment.countDocuments({
       invoiceId: { $in: invoiceIds },
       invoiceModel: "ParentInvoice",
       status: "completed",
     });
+
+    console.log('total',total)
+
 
     successResponse(res, {
       payments,

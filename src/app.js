@@ -23,11 +23,17 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization','x-user-role']
 }));
 
+// app.post(
+//   '/api/v1/payments/webhook',
+//   express.raw({ type: 'application/json' }),
+//   asyncHandler(webhookController.handleStripeWebhook)
+// );
 app.post(
   '/api/v1/payments/webhook',
   express.raw({ type: 'application/json' }),
-  asyncHandler(webhookController.handleStripeWebhook)
+  asyncHandler(webhookController.handleStripeWebhook.bind(webhookController))
 );
+
 // Rate limiting
 // const limiter = rateLimit({
 //   windowMs: 15 * 60 * 1000, // 15 minutes

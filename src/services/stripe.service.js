@@ -222,58 +222,117 @@ class StripeService {
   /**
    * Create payment intent for parent invoice
    */
-  async createParentPaymentIntent(invoiceId, paymentMethodId = null) {
-    const invoice = await ParentInvoice.findById(invoiceId)
-      .populate('parentId')
-      .populate('tenantId');
+  // async createParentPaymentIntent(invoiceId, paymentMethodId = null) {
+  //   const invoice = await ParentInvoice.findById(invoiceId)
+  //     .populate('parentId')
+  //     .populate('tenantId');
 
-    if (!invoice) throw new ApiError(404, 'Invoice not found');
-    if (invoice.status === 'paid') {
-      throw new ApiError(400, 'Invoice already paid');
-    }
+  //   if (!invoice) throw new ApiError(404, 'Invoice not found');
+  //   if (invoice.status === 'paid') {
+  //     throw new ApiError(400, 'Invoice already paid');
+  //   }
 
-    const parent = invoice.parentId;
-    const tenant = invoice.tenantId;
+  //   const parent = invoice.parentId;
+  //   const tenant = invoice.tenantId;
 
-    // Ensure parent has Stripe customer
-    if (!parent.stripe?.customerId) {
-      await this.createCustomer(parent._id);
-      await parent.reload();
-    }
+  //   // Ensure parent has Stripe customer
+  //   if (!parent.stripe?.customerId) {
+  //     await this.createCustomer(parent._id);
+  //     await parent.reload();
+  //   }
 
-    // Ensure tenant has Connect account
-    if (!tenant.stripe?.accountId || !tenant.stripe.chargesEnabled) {
-      throw new ApiError(400, 'Tenant payment processing not configured');
-    }
+  //   // Ensure tenant has Connect account
+  //   if (!tenant.stripe?.accountId || !tenant.stripe.chargesEnabled) {
+  //     throw new ApiError(400, 'Tenant payment processing not configured');
+  //   }
 
-    const paymentIntent = await stripe.paymentIntents.create({
-      amount: Math.round(invoice.total * 100), // Convert to cents
-      currency: 'usd',
-      customer: parent.stripe.customerId,
-      payment_method: paymentMethodId,
-      application_fee_amount: 0, // Platform can take a fee here
-      transfer_data: {
-        destination: tenant.stripe.accountId
-      },
-      metadata: {
-        invoiceId: invoice._id.toString(),
-        parentId: parent._id.toString(),
-        tenantId: tenant._id.toString(),
-        type: 'parent_payment'
-      },
-      description: `Payment for invoice ${invoice.invoiceNumber}`,
-      automatic_payment_methods: paymentMethodId ? undefined : {
-        enabled: true,
-        allow_redirects: 'never'
-      }
-    });
+  //   const paymentIntent = await stripe.paymentIntents.create({
+  //     amount: Math.round(invoice.total * 100), // Convert to cents
+  //     currency: 'usd',
+  //     customer: parent.stripe.customerId,
+  //     payment_method: paymentMethodId,
+  //     application_fee_amount: 0, // Platform can take a fee here
+  //     transfer_data: {
+  //       destination: tenant.stripe.accountId
+  //     },
+  //     metadata: {
+  //       invoiceId: invoice._id.toString(),
+  //       parentId: parent._id.toString(),
+  //       tenantId: tenant._id.toString(),
+  //       type: 'parent_payment'
+  //     },
+  //     description: `Payment for invoice ${invoice.invoiceNumber}`,
+  //     automatic_payment_methods: paymentMethodId ? undefined : {
+  //       enabled: true,
+  //       allow_redirects: 'never'
+  //     }
+  //   });
 
-    // Save payment intent ID to invoice
-    invoice.stripePaymentIntentId = paymentIntent.id;
-    await invoice.save();
+  //   // Save payment intent ID to invoice
+  //   invoice.stripePaymentIntentId = paymentIntent.id;
+  //   await invoice.save();
 
-    return paymentIntent;
+  //   return paymentIntent;
+  // }
+
+async createParentPaymentIntent(invoiceId, paymentMethodId) {
+  const invoice = await ParentInvoice.findById(invoiceId)
+    .populate('parentId')
+    .populate('tenantId');
+
+  if (!invoice) throw new ApiError(404, 'Invoice not found');
+
+  const parent = invoice.parentId;
+
+  if (!parent?.stripe?.customerId) {
+    throw new ApiError(400, 'Parent has no Stripe customer');
   }
+
+  // Ensure payment method belongs to customer
+  const paymentMethod = await stripe.paymentMethods.retrieve(paymentMethodId);
+  if (paymentMethod.customer !== parent.stripe.customerId) {
+    await stripe.paymentMethods.attach(paymentMethodId, {
+      customer: parent.stripe.customerId,
+    });
+  }
+  console.log('invoice',invoice)
+
+  const intentPayload = {
+    amount: Math.round(invoice.total * 100),
+    currency: 'usd',
+    customer: parent.stripe.customerId,
+    payment_method: paymentMethodId,
+    confirmation_method: 'automatic',
+    confirm: false,
+      tenantId: invoice.parentId.tenantId,
+
+    metadata: {
+      invoiceId: invoice._id.toString(),
+      parentId: parent._id.toString(),
+      tenantId: invoice.parentId.tenantId,
+      // ?._id?.toString() || 'PLATFORM'
+      type: 'parent_payment',
+    },
+  };
+  console.log('intentPayload',intentPayload)
+  // 🔹 ONLY add transfer_data if tenant is fully onboarded
+  if (
+    invoice.tenantId?.stripe?.accountId &&
+    invoice.tenantId.stripe.chargesEnabled
+  ) {
+    intentPayload.transfer_data = {
+      destination: invoice.tenantId.stripe.accountId,
+    };
+  }
+
+  const paymentIntent = await stripe.paymentIntents.create(intentPayload);
+
+  invoice.stripePaymentIntentId = paymentIntent.id;
+  await invoice.save();
+
+  return paymentIntent;
+}
+
 
   /**
    * Confirm parent payment
@@ -281,9 +340,9 @@ class StripeService {
   async confirmParentPayment(paymentIntentId) {
     const paymentIntent = await stripe.paymentIntents.confirm(paymentIntentId);
 
-    if (paymentIntent.status === 'succeeded') {
-      await this.handleSuccessfulParentPayment(paymentIntent);
-    }
+    // if (paymentIntent.status === 'succeeded') {
+    //   await this.handleSuccessfulParentPayment(paymentIntent);
+    // }
 
     return paymentIntent;
   }
@@ -291,37 +350,78 @@ class StripeService {
   /**
    * Handle successful parent payment (called by webhook)
    */
-  async handleSuccessfulParentPayment(paymentIntent) {
-    const { invoiceId, parentId, tenantId } = paymentIntent.metadata;
+  // async handleSuccessfulParentPayment(paymentIntent) {
+  //   const { invoiceId, parentId, tenantId } = paymentIntent.metadata;
 
-    // Update invoice
-    const invoice = await ParentInvoice.findById(invoiceId);
-    if (invoice) {
-      invoice.status = 'paid';
-      invoice.paidAt = new Date();
-      invoice.paidAmount = paymentIntent.amount / 100;
-      invoice.paymentMethod = 'card';
-      await invoice.save();
-    }
+  //   // Update invoice
+  //   const invoice = await ParentInvoice.findById(invoiceId);
+  //   if (invoice) {
+  //     invoice.status = 'paid';
+  //     invoice.paidAt = new Date();
+  //     invoice.paidAmount = paymentIntent.amount / 100;
+  //     invoice.paymentMethod = 'card';
+  //     await invoice.save();
+  //   }
 
-    // Create payment record
-    await Payment.create({
-      tenantId,
-      paymentType: 'parent_payment',
-      invoiceId,
-      invoiceModel: 'ParentInvoice',
-      payerId: parentId,
-      amount: paymentIntent.amount / 100,
-      paymentMethod: 'card',
-      transactionId: paymentIntent.id,
-      stripePaymentIntentId: paymentIntent.id,
-      status: 'completed',
-      paymentDate: new Date(),
-      receiptUrl: paymentIntent.charges?.data[0]?.receipt_url
-    });
+  //   // Create payment record
+  //   await Payment.create({
+  //     tenantId,
+  //     paymentType: 'parent_payment',
+  //     invoiceId,
+  //     invoiceModel: 'ParentInvoice',
+  //     payerId: parentId,
+  //     amount: paymentIntent.amount / 100,
+  //     paymentMethod: 'card',
+  //     transactionId: paymentIntent.id,
+  //     stripePaymentIntentId: paymentIntent.id,
+  //     status: 'completed',
+  //     paymentDate: new Date(),
+  //     receiptUrl: paymentIntent.charges?.data[0]?.receipt_url
+  //   });
 
-    return invoice;
+  //   return invoice;
+  // }
+
+async handleSuccessfulParentPayment(paymentIntent) {
+  const { invoiceId, parentId, tenantId } = paymentIntent.metadata;
+  console.log('✅ Handling successful parent payment:',paymentIntent);
+  // ✅ 1. Idempotency guard
+  const existing = await Payment.findOne({
+    stripePaymentIntentId: paymentIntent.id,
+  });
+
+  if (existing) {
+    return existing; // already processed
   }
+
+  // ✅ 2. Update invoice
+  const invoice = await ParentInvoice.findById(invoiceId);
+  if (invoice && invoice.status !== 'paid') {
+    invoice.status = 'paid';
+    invoice.paidAt = new Date();
+    invoice.paidAmount = paymentIntent.amount / 100;
+    invoice.paymentMethod = 'card';
+    await invoice.save();
+  }
+  console.log('✅ Handling successful parent payment invoice:',invoice);
+
+  // ✅ 3. Create payment
+  return await Payment.create({
+    tenantId:invoice.tenantId,
+    paymentType: 'parent_payment',
+    invoiceId,
+    invoiceModel: 'ParentInvoice',
+    payerId: parentId,
+    amount: paymentIntent.amount / 100,
+    paymentMethod: 'card',
+    transactionId: paymentIntent.id,
+    stripePaymentIntentId: paymentIntent.id,
+    status: 'completed',
+    paymentDate: new Date(),
+    receiptUrl: paymentIntent.charges?.data?.[0]?.receipt_url
+  });
+}
+
 
   /**
    * ================================================================
@@ -506,7 +606,11 @@ class StripeService {
       stripePaymentIntentId: paymentIntent.id,
       status: 'completed',
       paymentDate: new Date(),
-      receiptUrl: paymentIntent.charges?.data[0]?.receipt_url
+      // receiptUrl: paymentIntent.charges?.data[0]?.receipt_url
+      receiptUrl:
+  paymentIntent.latest_charge
+    ? (await stripe.charges.retrieve(paymentIntent.latest_charge)).receipt_url
+    : null
     });
 
     return billing;

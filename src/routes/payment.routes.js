@@ -70,14 +70,14 @@ router.delete('/payment-methods/:paymentMethodId',
  */
 
 // Create payment intent for parent invoice
-router.post('/parent/payment-intent/:invoiceId',
+router.post('/payment-intent/:invoiceId',
   authenticate,
 //   authorize('parent'),
   asyncHandler(paymentController.createParentPaymentIntent)
 );
 
 // Confirm payment
-router.post('/parent/confirm-payment',
+router.post('/confirm-payment',
   authenticate,
 //   authorize('parent'),
   asyncHandler(paymentController.confirmParentPayment)

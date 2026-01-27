@@ -4,8 +4,8 @@ const  User  = require('../models/User');
 exports.authenticate = async (req, res, next) => {
   try {
     const token = req.headers.authorization?.split(' ')[1];
-    console.log('Authenticating token:', token);
-    console.log('Authenticating token:ss', req.headers.authorization);
+    // console.log('Authenticating token:', token);
+    // console.log('Authenticating token:ss', req.headers.authorization);
     if (!token) {
       return res.status(401).json({ 
         success: false, 
@@ -14,10 +14,10 @@ exports.authenticate = async (req, res, next) => {
     }
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    console.log('Authenticating token:decoded', decoded);
+    // console.log('Authenticating token:decoded', decoded);
 
     const user = await User.findById(decoded.userId).select('-password');
-    console.log('Authenticating token:user', user);
+    // console.log('Authenticating token:user', user);
     
     if (!user || !user.isActive) {
       return res.status(401).json({ 

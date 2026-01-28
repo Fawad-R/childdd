@@ -174,3 +174,9 @@ exports.deleteUser = async (req, res, next) => {
     next(error);
   }
 };
+
+// controllers/auth/password.controller.js
+
+// const User = require('../../models/User');
+// const bcrypt = require('bcryptjs');
+

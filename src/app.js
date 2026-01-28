@@ -11,6 +11,8 @@ const { errorHandler } = require('./middlewares/errorHandler');
 const ApiError = require('./utils/ApiError');
 const webhookController = require('./controllers/webhook.controller');
 const { asyncHandler } = require('./middlewares/asyncHandler');
+const cookieParser = require('cookie-parser');
+
 
 const app = express();
 
@@ -46,6 +48,7 @@ app.post(
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
+app.use(cookieParser());
 // Data sanitization against NoSQL injection
 app.use(mongoSanitize());
 

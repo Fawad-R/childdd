@@ -119,4 +119,26 @@ const parentInvoiceSchema = new mongoose.Schema({
   timestamps: true
 });
 
+parentInvoiceSchema.pre('validate', async function (next) {
+  if (this.invoiceNumber) return next();
+
+  const year = new Date().getFullYear();
+
+  const lastInvoice = await mongoose.model('ParentInvoice')
+    .findOne({ invoiceNumber: new RegExp(`^INV-${year}`) })
+    .sort({ createdAt: -1 })
+    .select('invoiceNumber');
+
+  let nextNumber = 1;
+
+  if (lastInvoice) {
+    const lastSeq = parseInt(lastInvoice.invoiceNumber.split('-').pop(), 10);
+    nextNumber = lastSeq + 1;
+  }
+
+  this.invoiceNumber = `INV-${year}-${String(nextNumber).padStart(6, '0')}`;
+  next();
+});
+
+
 module.exports = mongoose.model('ParentInvoice', parentInvoiceSchema);

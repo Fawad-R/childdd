@@ -122,16 +122,25 @@ const childSchema = new mongoose.Schema({
       default: false
     }
   },
+  // billingInfo: {
+  //   plan: String,
+  //   monthlyRate: Number,
+  //   discount: Number,
+  //   billingCycle: {
+  //     type: String,
+  //     enum: ['weekly', 'monthly', 'yearly'],
+  //     default: 'monthly'
+  //   }
+  // },
   billingInfo: {
-    plan: String,
-    monthlyRate: Number,
-    discount: Number,
-    billingCycle: {
-      type: String,
-      enum: ['weekly', 'monthly', 'yearly'],
-      default: 'monthly'
-    }
+  planId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Plan",
   },
+  customAmount: Number, // optional override
+  discount: Number,
+},
+
     // Billing Information
   tuitionFee: {
     type: Number,

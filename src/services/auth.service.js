@@ -184,14 +184,14 @@ class AuthService {
   }
   
   async updateProfile(userId, updates) {
-    const allowedUpdates = ['profile', 'preferences'];
+    // const allowedUpdates = ['profile', 'preferences'];
     const filteredUpdates = {};
     
-    Object.keys(updates).forEach(key => {
-      if (allowedUpdates.includes(key)) {
-        filteredUpdates[key] = updates[key];
-      }
-    });
+    // Object.keys(updates).forEach(key => {
+    //   if (allowedUpdates.includes(key)) {
+    //     filteredUpdates[key] = updates[key];
+    //   }
+    // });
     
     const user = await User.findByIdAndUpdate(
       userId,

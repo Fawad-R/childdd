@@ -81,6 +81,16 @@ const userSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+
+  phoneNumber: {
+    type: String,
+  },
+  designation: {
+    type: String,
+  },
+  emergencyContact: {
+    type: Number,
+  },
   
   isVerified: {
     type: Boolean,

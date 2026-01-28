@@ -118,16 +118,16 @@ class WebhookController {
     logger.error('❌ Missing metadata.type', paymentIntent.id);
     return;
   }
+    // await stripeService.handleSuccessfulParentPayment(paymentIntent);
+
+
+  if (type === 'parent_payment') {
     await stripeService.handleSuccessfulParentPayment(paymentIntent);
+  }
 
-
-  // if (type === 'parent_payment') {
-  //   await stripeService.handleSuccessfulParentPayment(paymentIntent);
-  // }
-
-  // if (type === 'tenant_payment') {
-  //   await stripeService.handleSuccessfulTenantPayment(paymentIntent);
-  // }
+  if (type === 'tenant_payment') {
+    await stripeService.handleSuccessfulTenantPayment(paymentIntent);
+  }
 }
 
 

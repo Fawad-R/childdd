@@ -103,6 +103,32 @@ const userSchema = new mongoose.Schema({
   passwordResetToken: String,
   passwordResetExpires: Date,
   verificationToken: String,
+
+  // For Parent users - tracks payments they've made for childcare
+paymentStats: {
+  totalPaid: {
+    type: Number,
+    default: 0
+  },
+  lastPaymentDate: Date,
+  paymentCount: {
+    type: Number,
+    default: 0
+  }
+},
+
+// For Admin users - tracks platform subscription payments
+platformPaymentStats: {
+  totalPaid: {
+    type: Number,
+    default: 0
+  },
+  lastPaymentDate: Date,
+  paymentCount: {
+    type: Number,
+    default: 0
+  }
+},
   
   // Preferences
   preferences: {

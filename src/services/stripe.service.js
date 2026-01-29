@@ -382,19 +382,60 @@ async createParentPaymentIntent(invoiceId, paymentMethodId) {
   //   return invoice;
   // }
 
+// async handleSuccessfulParentPayment(paymentIntent) {
+//   const { invoiceId, parentId, tenantId } = paymentIntent.metadata;
+//   console.log('✅ Handling successful parent payment:',paymentIntent);
+//   // ✅ 1. Idempotency guard
+//   const existing = await Payment.findOne({
+//     stripePaymentIntentId: paymentIntent.id,
+//   });
+
+//   if (existing) {
+//     return existing; // already processed
+//   }
+
+//   // ✅ 2. Update invoice
+//   const invoice = await ParentInvoice.findById(invoiceId);
+//   if (invoice && invoice.status !== 'paid') {
+//     invoice.status = 'paid';
+//     invoice.paidAt = new Date();
+//     invoice.paidAmount = paymentIntent.amount / 100;
+//     invoice.paymentMethod = 'card';
+//     await invoice.save();
+//   }
+//   console.log('✅ Handling successful parent payment invoice:',invoice);
+
+//   // ✅ 3. Create payment
+//   return await Payment.create({
+//     tenantId:invoice.tenantId,
+//     paymentType: 'parent_payment',
+//     invoiceId,
+//     invoiceModel: 'ParentInvoice',
+//     payerId: parentId,
+//     amount: paymentIntent.amount / 100,
+//     paymentMethod: 'card',
+//     transactionId: paymentIntent.id,
+//     stripePaymentIntentId: paymentIntent.id,
+//     status: 'completed',
+//     paymentDate: new Date(),
+//     receiptUrl: paymentIntent.charges?.data?.[0]?.receipt_url
+//   });
+// }
 async handleSuccessfulParentPayment(paymentIntent) {
   const { invoiceId, parentId, tenantId } = paymentIntent.metadata;
-  console.log('✅ Handling successful parent payment:',paymentIntent);
-  // ✅ 1. Idempotency guard
+  console.log('✅ Handling successful parent payment:', paymentIntent.id);
+  
+  // 1. Idempotency guard
   const existing = await Payment.findOne({
     stripePaymentIntentId: paymentIntent.id,
   });
 
   if (existing) {
-    return existing; // already processed
+    console.log('Payment already processed:', paymentIntent.id);
+    return existing;
   }
 
-  // ✅ 2. Update invoice
+  // 2. Update ParentInvoice
   const invoice = await ParentInvoice.findById(invoiceId);
   if (invoice && invoice.status !== 'paid') {
     invoice.status = 'paid';
@@ -402,12 +443,50 @@ async handleSuccessfulParentPayment(paymentIntent) {
     invoice.paidAmount = paymentIntent.amount / 100;
     invoice.paymentMethod = 'card';
     await invoice.save();
+    console.log('✅ Invoice updated:', invoice._id);
   }
-  console.log('✅ Handling successful parent payment invoice:',invoice);
 
-  // ✅ 3. Create payment
-  return await Payment.create({
-    tenantId:invoice.tenantId,
+  // 3. Update Parent User's payment stats
+  const parent = await User.findById(parentId);
+  if (parent) {
+    if (!parent.paymentStats) {
+      parent.paymentStats = {
+        totalPaid: 0,
+        lastPaymentDate: null,
+        paymentCount: 0
+      };
+    }
+    
+    parent.paymentStats.totalPaid = (parent.paymentStats.totalPaid || 0) + (paymentIntent.amount / 100);
+    parent.paymentStats.lastPaymentDate = new Date();
+    parent.paymentStats.paymentCount = (parent.paymentStats.paymentCount || 0) + 1;
+    
+    await parent.save();
+    console.log('✅ Parent stats updated:', parent._id);
+  }
+
+  // 4. Update Tenant's revenue tracking
+  const tenant = await Tenant.findById(tenantId);
+  if (tenant) {
+    if (!tenant.revenueStats) {
+      tenant.revenueStats = {
+        totalRevenue: 0,
+        lastPaymentDate: null,
+        paymentCount: 0
+      };
+    }
+    
+    tenant.revenueStats.totalRevenue = (tenant.revenueStats.totalRevenue || 0) + (paymentIntent.amount / 100);
+    tenant.revenueStats.lastPaymentDate = new Date();
+    tenant.revenueStats.paymentCount = (tenant.revenueStats.paymentCount || 0) + 1;
+    
+    await tenant.save();
+    console.log('✅ Tenant revenue updated:', tenant._id);
+  }
+
+  // 5. Create Payment record
+  const payment = await Payment.create({
+    tenantId: invoice.tenantId,
     paymentType: 'parent_payment',
     invoiceId,
     invoiceModel: 'ParentInvoice',
@@ -420,8 +499,10 @@ async handleSuccessfulParentPayment(paymentIntent) {
     paymentDate: new Date(),
     receiptUrl: paymentIntent.charges?.data?.[0]?.receipt_url
   });
+  
+  console.log('✅ Payment record created:', payment._id);
+  return payment;
 }
-
 
   /**
    * ================================================================
@@ -538,83 +619,256 @@ async handleSuccessfulParentPayment(paymentIntent) {
     return subscription;
   }
 
-  /**
-   * Create one-time payment for tenant billing
-   */
-  async createTenantPaymentIntent(billingId) {
-    const billing = await TenantBilling.findById(billingId)
-      .populate('tenantId');
+ // UPDATED createTenantPaymentIntent method for stripe.service.js
+// Replace the existing createTenantPaymentIntent method with this:
 
-    if (!billing) throw new ApiError(404, 'Billing not found');
-    if (billing.status === 'paid') {
-      throw new ApiError(400, 'Billing already paid');
-    }
+/**
+ * Create payment intent for tenant billing (one-time payment)
+ */
+async createTenantPaymentIntent(billingId, paymentMethodId) {
+  const billing = await TenantBilling.findById(billingId)
+    // .populate('tenantId');
 
-    const tenant = billing.tenantId;
-    const admin = await User.findById(tenant.owner);
-
-    if (!admin.stripe?.customerId) {
-      await this.createCustomer(admin._id);
-      await admin.reload();
-    }
-
-    const paymentIntent = await stripe.paymentIntents.create({
-      amount: Math.round(billing.total * 100),
-      currency: 'usd',
-      customer: admin.stripe.customerId,
-      metadata: {
-        billingId: billing._id.toString(),
-        tenantId: tenant._id.toString(),
-        type: 'tenant_payment'
-      },
-      description: `Payment for invoice ${billing.invoiceNumber}`,
-      automatic_payment_methods: {
-        enabled: true,
-        allow_redirects: 'never'
-      }
-    });
-
-    billing.stripePaymentIntentId = paymentIntent.id;
-    await billing.save();
-
-    return paymentIntent;
+  if (!billing) throw new ApiError(404, 'Billing not found');
+  if (billing.status === 'paid') {
+    throw new ApiError(400, 'Billing already paid');
   }
 
+  const tenant = billing.tenantId;
+  console.log('Tenant found:', tenant);
+  // Get admin user for this tenant
+  const admin = await User.findOne({tenantId:tenant,role:'admin'});
+
+  if (!admin) {
+    throw new ApiError(404, 'Admin user not found');
+  }
+
+  // Ensure admin has Stripe customer
+  if (!admin.stripe?.customerId) {
+    await this.createCustomer(admin._id);
+    await admin.reload();
+  }
+
+  // Ensure payment method belongs to customer
+  const paymentMethod = await stripe.paymentMethods.retrieve(paymentMethodId);
+  if (paymentMethod.customer !== admin.stripe.customerId) {
+    await stripe.paymentMethods.attach(paymentMethodId, {
+      customer: admin.stripe.customerId,
+    });
+  }
+
+  const paymentIntent = await stripe.paymentIntents.create({
+    amount: Math.round(billing.total * 100),
+    currency: 'usd',
+    customer: admin.stripe.customerId,
+    payment_method: paymentMethodId,
+    confirmation_method: 'automatic',
+    confirm: false,
+    metadata: {
+      billingId: billing._id.toString(),
+      tenantId: tenant._id.toString(),
+      type: 'tenant_payment'
+    },
+    description: `Payment for invoice ${billing.invoiceNumber}`,
+  });
+
+  billing.stripePaymentIntentId = paymentIntent.id;
+  await billing.save();
+
+  return paymentIntent;
+}
   /**
    * Handle successful tenant payment
    */
-  async handleSuccessfulTenantPayment(paymentIntent) {
-    const { billingId, tenantId } = paymentIntent.metadata;
+  // async handleSuccessfulTenantPayment(paymentIntent) {
+  //   const { billingId, tenantId } = paymentIntent.metadata;
 
-    const billing = await TenantBilling.findById(billingId);
-    if (billing) {
-      billing.status = 'paid';
-      billing.paidAt = new Date();
-      billing.paidAmount = paymentIntent.amount / 100;
-      billing.paymentMethod = 'card';
-      await billing.save();
-    }
+  //   const billing = await TenantBilling.findById(billingId);
+  //   if (billing) {
+  //     billing.status = 'paid';
+  //     billing.paidAt = new Date();
+  //     billing.paidAmount = paymentIntent.amount / 100;
+  //     billing.paymentMethod = 'card';
+  //     await billing.save();
+  //   }
 
-    await Payment.create({
-      tenantId,
-      paymentType: 'tenant_payment',
-      invoiceId: billingId,
-      invoiceModel: 'TenantBilling',
-      amount: paymentIntent.amount / 100,
-      paymentMethod: 'card',
-      transactionId: paymentIntent.id,
-      stripePaymentIntentId: paymentIntent.id,
-      status: 'completed',
-      paymentDate: new Date(),
-      // receiptUrl: paymentIntent.charges?.data[0]?.receipt_url
-      receiptUrl:
-  paymentIntent.latest_charge
-    ? (await stripe.charges.retrieve(paymentIntent.latest_charge)).receipt_url
-    : null
-    });
+  //   await Payment.create({
+  //     tenantId,
+  //     paymentType: 'tenant_payment',
+  //     invoiceId: billingId,
+  //     invoiceModel: 'TenantBilling',
+  //     amount: paymentIntent.amount / 100,
+  //     paymentMethod: 'card',
+  //     transactionId: paymentIntent.id,
+  //     stripePaymentIntentId: paymentIntent.id,
+  //     status: 'completed',
+  //     paymentDate: new Date(),
+  //     // receiptUrl: paymentIntent.charges?.data[0]?.receipt_url
+  //     receiptUrl:
+  // paymentIntent.latest_charge
+  //   ? (await stripe.charges.retrieve(paymentIntent.latest_charge)).receipt_url
+  //   : null
+  //   });
 
-    return billing;
+  //   return billing;
+  // }
+
+// async handleSuccessfulTenantPayment(paymentIntent) {
+//     const { billingId, tenantId } = paymentIntent.metadata;
+
+//     // ✅ 1. Idempotency guard
+//     const existing = await Payment.findOne({
+//       stripePaymentIntentId: paymentIntent.id,
+//     });
+
+//     if (existing) {
+//       return existing; // already processed
+//     }
+
+//     // ✅ 2. Update TenantBilling
+//     const billing = await TenantBilling.findById(billingId);
+//     if (billing && billing.status !== 'paid') {
+//       billing.status = 'paid';
+//       billing.paidAt = new Date();
+//       billing.paidAmount = paymentIntent.amount / 100;
+//       billing.paymentMethod = 'card';
+//       await billing.save();
+//     }
+
+//     // ✅ 3. Update Tenant schema (THIS WAS MISSING!)
+//     const tenant = await Tenant.findById(tenantId);
+//     if (tenant) {
+//       // Update tenant's subscription status if needed
+//       if (tenant.platformSubscription) {
+//         tenant.platformSubscription.lastPaymentDate = new Date();
+//         tenant.platformSubscription.lastPaymentAmount = paymentIntent.amount / 100;
+//       }
+      
+//       // If tenant was suspended due to non-payment, reactivate
+//       if (tenant.status === 'suspended') {
+//         tenant.status = 'active';
+//       }
+      
+//       await tenant.save();
+//     }
+
+//     // ✅ 4. Create payment record
+//     const payment = await Payment.create({
+//       tenantId,
+//       paymentType: 'tenant_payment',
+//       invoiceId: billingId,
+//       invoiceModel: 'TenantBilling',
+//       amount: paymentIntent.amount / 100,
+//       paymentMethod: 'card',
+//       transactionId: paymentIntent.id,
+//       stripePaymentIntentId: paymentIntent.id,
+//       status: 'completed',
+//       paymentDate: new Date(),
+//       receiptUrl:
+//         paymentIntent.latest_charge
+//           ? (await stripe.charges.retrieve(paymentIntent.latest_charge)).receipt_url
+//           : null
+//     });
+
+//     return payment;
+//   }
+async handleSuccessfulTenantPayment(paymentIntent) {
+  const { billingId, tenantId } = paymentIntent.metadata;
+  console.log('✅ Handling successful tenant payment:', paymentIntent.id);
+
+  // 1. Idempotency guard
+  const existing = await Payment.findOne({
+    stripePaymentIntentId: paymentIntent.id,
+  });
+
+  if (existing) {
+    console.log('Payment already processed:', paymentIntent.id);
+    return existing;
   }
+
+  // 2. Update TenantBilling
+  const billing = await TenantBilling.findById(billingId);
+  if (billing && billing.status !== 'paid') {
+    billing.status = 'paid';
+    billing.paidAt = new Date();
+    billing.paidAmount = paymentIntent.amount / 100;
+    billing.paymentMethod = 'card';
+    await billing.save();
+    console.log('✅ TenantBilling updated:', billing._id);
+  }
+
+  // 3. Update Tenant schema
+  const tenant = await Tenant.findById(tenantId);
+  if (tenant) {
+    if (!tenant.platformSubscription) {
+      tenant.platformSubscription = {};
+    }
+    
+    tenant.platformSubscription.lastPaymentDate = new Date();
+    tenant.platformSubscription.lastPaymentAmount = paymentIntent.amount / 100;
+    tenant.platformSubscription.status = 'active';
+    
+    if (tenant.status === 'suspended' || tenant.status === 'past_due') {
+      tenant.status = 'active';
+      console.log('✅ Tenant reactivated');
+    }
+    
+    if (!tenant.platformPaymentStats) {
+      tenant.platformPaymentStats = {
+        totalPaid: 0,
+        lastPaymentDate: null,
+        paymentCount: 0
+      };
+    }
+    
+    tenant.platformPaymentStats.totalPaid = (tenant.platformPaymentStats.totalPaid || 0) + (paymentIntent.amount / 100);
+    tenant.platformPaymentStats.lastPaymentDate = new Date();
+    tenant.platformPaymentStats.paymentCount = (tenant.platformPaymentStats.paymentCount || 0) + 1;
+    
+    await tenant.save();
+    console.log('✅ Tenant updated:', tenant._id);
+  }
+
+  // 4. Update Admin User
+  const admin = await User.findOne({ tenantId: tenantId, role: 'admin' });
+  if (admin) {
+    if (!admin.platformPaymentStats) {
+      admin.platformPaymentStats = {
+        totalPaid: 0,
+        lastPaymentDate: null,
+        paymentCount: 0
+      };
+    }
+    
+    admin.platformPaymentStats.totalPaid = (admin.platformPaymentStats.totalPaid || 0) + (paymentIntent.amount / 100);
+    admin.platformPaymentStats.lastPaymentDate = new Date();
+    admin.platformPaymentStats.paymentCount = (admin.platformPaymentStats.paymentCount || 0) + 1;
+    
+    await admin.save();
+    console.log('✅ Admin stats updated:', admin._id);
+  }
+
+  // 5. Create Payment record
+  const payment = await Payment.create({
+    tenantId,
+    paymentType: 'tenant_payment',
+    invoiceId: billingId,
+    invoiceModel: 'TenantBilling',
+    amount: paymentIntent.amount / 100,
+    paymentMethod: 'card',
+    transactionId: paymentIntent.id,
+    stripePaymentIntentId: paymentIntent.id,
+    status: 'completed',
+    paymentDate: new Date(),
+    receiptUrl:
+      paymentIntent.latest_charge
+        ? (await stripe.charges.retrieve(paymentIntent.latest_charge)).receipt_url
+        : null
+  });
+  
+  console.log('✅ Payment record created:', payment._id);
+  return payment;
+}
 
   /**
    * ================================================================

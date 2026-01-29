@@ -30,43 +30,56 @@ class WebhookController {
       switch (event.type) {
         // Payment Intent Events
         case "payment_intent.succeeded":
+          logger.info("haha payment_intent.succeeded:", event.data.object);
           await this.handlePaymentIntentSucceeded(event.data.object);
           break;
 
         case "payment_intent.payment_failed":
+          logger.info("haha payment_intent.payment_failed:", event.data.object);
+
           await this.handlePaymentIntentFailed(event.data.object);
           break;
 
         // Subscription Events
         case "customer.subscription.created":
         case "customer.subscription.updated":
+          logger.info("haha customer.subscription.:", event.data.object);
+
           await this.handleSubscriptionUpdated(event.data.object);
           break;
 
         case "customer.subscription.deleted":
+          logger.info("haha customer.deleter.:", event.data.object);
+
           await this.handleSubscriptionDeleted(event.data.object);
           break;
 
         case "invoice.payment_succeeded":
+          logger.info("haha payment_succeeded.:", event.data.object);
+
           await this.handleInvoicePaymentSucceeded(event.data.object);
           break;
 
         case "invoice.payment_failed":
+                    logger.info("haha invoice.paymentFailed.:", event.data.object);
+
           await this.handleInvoicePaymentFailed(event.data.object);
           break;
 
         // Connect Account Events
         case "account.updated":
+                    logger.info("haha invoice.paymentUpdated.:", event.data.object);
+
           await this.handleAccountUpdated(event.data.object);
           break;
 
         // Payment Method Events
         case "payment_method.attached":
-          logger.info("Payment method attached:", event.data.object.id);
+          logger.info("haha Payment method attached:", event.data.object.id);
           break;
 
         case "payment_method.detached":
-          logger.info("Payment method detached:", event.data.object.id);
+          logger.info("haha Payment method detached:", event.data.object.id);
           break;
 
         // Charge Events (for refunds)
@@ -84,12 +97,12 @@ class WebhookController {
         }
 
         default:
-          logger.info(`Unhandled event type: ${event.type}`);
+          logger.info(`haha Unhandled event type: ${event.type}`);
       }
 
       res.json({ received: true });
     } catch (error) {
-      logger.error("Error processing webhook:", error);
+      logger.error("haha Error processing webhook:", error);
       res.status(500).json({ error: "Webhook processing failed" });
     }
   }
@@ -120,7 +133,7 @@ class WebhookController {
   }
     // await stripeService.handleSuccessfulParentPayment(paymentIntent);
 
-
+  console.log('Handling payment intent of type:', type);
   if (type === 'parent_payment') {
     await stripeService.handleSuccessfulParentPayment(paymentIntent);
   }

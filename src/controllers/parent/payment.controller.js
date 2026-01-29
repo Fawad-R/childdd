@@ -5,6 +5,7 @@ const { successResponse } = require("../../utils/responseHandler");
 const User = require("../../models/User");
 const Payment = require("../../models/Payment");
 const ParentInvoice = require("../../models/Billing");
+const TenantBilling = require("../../models/TenantBilling");
 
 class PaymentController {
   /**
@@ -294,24 +295,60 @@ async createParentPaymentIntent(req, res) {
     successResponse(res, subscription, "Subscription cancelled");
   }
 
-  /**
-   * Create payment intent for tenant billing
-   */
-  async createTenantPaymentIntent(req, res) {
-    const { billingId } = req.params;
+  // UPDATED createTenantPaymentIntent method for payment.controller.js
+// Replace the existing createTenantPaymentIntent method with this:
 
-    const paymentIntent =
-      await stripeService.createTenantPaymentIntent(billingId);
+/**
+ * Create payment intent for tenant billing (with payment method selection)
+ */
+async createTenantPaymentIntent(req, res) {
+  const { billingId } = req.params;
+  let { paymentMethodId } = req.body;
 
-    successResponse(
-      res,
-      {
-        clientSecret: paymentIntent.client_secret,
-        paymentIntentId: paymentIntent.id,
-      },
-      "Payment intent created",
-    );
+  // Find the billing
+  const billing = await TenantBilling.findById(billingId)
+    // .populate('tenantId');
+
+  if (!billing) {
+    throw new ApiError(404, 'Billing not found');
   }
+  console.log('Billing found:', billing);
+  // Verify billing belongs to the requesting user's tenant
+  if (billing.tenantId.toString() !== req.user.tenantId.toString()) {
+    throw new ApiError(403, 'Access denied');
+  }
+
+  // If billing already paid
+  if (billing.status === 'paid') {
+    throw new ApiError(400, 'Billing already paid');
+  }
+
+  // If no payment method provided, use default
+  if (!paymentMethodId) {
+    const user = await User.findById(req.user._id);
+    paymentMethodId = user.stripe?.paymentMethods[0]?.id;
+
+    if (!paymentMethodId) {
+      throw new ApiError(400, 'No payment method available. Please add a payment method first.');
+    }
+  }
+
+  console.log('Using payment method ID:', paymentMethodId,billingId);
+
+  const paymentIntent = await stripeService.createTenantPaymentIntent(
+    billingId,
+    paymentMethodId
+  );
+
+  successResponse(
+    res,
+    {
+      clientSecret: paymentIntent.client_secret,
+      paymentIntentId: paymentIntent.id,
+    },
+    "Payment intent created",
+  );
+}
 
   /**
    * ================================================================

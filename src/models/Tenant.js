@@ -45,8 +45,33 @@ const tenantSchema = new mongoose.Schema(
       currentPeriodEnd: Date,
       cancelAtPeriodEnd: Boolean,
       trialEnd: Date,
+        lastPaymentDate: Date,
+  lastPaymentAmount: Number
     },
+// New top-level fields:
+revenueStats: {
+  totalRevenue: {
+    type: Number,
+    default: 0
+  },
+  lastPaymentDate: Date,
+  paymentCount: {
+    type: Number,
+    default: 0
+  }
+},
 
+platformPaymentStats: {
+  totalPaid: {
+    type: Number,
+    default: 0
+  },
+  lastPaymentDate: Date,
+  paymentCount: {
+    type: Number,
+    default: 0
+  }
+},
     // Location
     location: {
       address: String,

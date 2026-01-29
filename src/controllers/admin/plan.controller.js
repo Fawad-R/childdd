@@ -11,20 +11,46 @@ const ApiError = require('../../utils/ApiError');
 exports.getAllPlans = async (req, res, next) => {
   try {
     const tenantId = req.user.tenantId;
-    const { status, planType, page = 1, limit = 10 } = req.query;
+    const {
+      status,
+      planType,
+      page = 1,
+      limit = 10,
+      startDate,
+      endDate,
+    } = req.query;
 
     // Build filter
     const filter = { tenantId };
+
     if (status) filter.status = status;
     if (planType) filter.planType = planType;
 
+    // Date range filter (createdAt)
+    if (startDate || endDate) {
+      filter.createdAt = {};
+
+      if (startDate) {
+        filter.createdAt.$gte = new Date(startDate);
+      }
+
+      if (endDate) {
+        // Include full end day
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        filter.createdAt.$lte = end;
+      }
+    }
+
     // Pagination
-    const skip = (page - 1) * limit;
+    const pageNum = parseInt(page);
+    const limitNum = parseInt(limit);
+    const skip = (pageNum - 1) * limitNum;
 
     const plans = await Plan.find(filter)
       .sort({ createdAt: -1 })
       .skip(skip)
-      .limit(parseInt(limit))
+      .limit(limitNum)
       .populate('createdBy', 'firstName lastName email');
 
     const total = await Plan.countDocuments(filter);
@@ -34,14 +60,15 @@ exports.getAllPlans = async (req, res, next) => {
       data: plans,
       pagination: {
         total,
-        page: parseInt(page),
-        pages: Math.ceil(total / limit),
+        page: pageNum,
+        pages: Math.ceil(total / limitNum),
       },
     });
   } catch (error) {
     next(error);
   }
 };
+
 
 /**
  * @desc    Get single billing plan by ID

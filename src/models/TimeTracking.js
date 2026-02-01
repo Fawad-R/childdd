@@ -31,6 +31,12 @@ const timeTrackingSchema = new mongoose.Schema({
     },
     location: String
   },
+   attendanceStatus: {
+    type: String,
+    enum: ['present', 'absent', 'late', 'on-leave', 'half-day'],
+    default: 'present'
+  },
+  // markedByAdmin
   totalHours: Number,     // in hours, calculated automatically
   overtime: Number,       // in hours
   notes: String

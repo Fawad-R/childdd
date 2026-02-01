@@ -66,7 +66,8 @@ const activityLogSchema = new mongoose.Schema({
       type: String,
       enum: ['happy', 'content', 'fussy', 'upset', 'energetic', 'tired', 'sad', 'grow', 'excited']
     },
-    notes: { type: String }
+    notes: { type: String },
+    title: { type: String },
   },
   milestones: [{
     type: { type: String },

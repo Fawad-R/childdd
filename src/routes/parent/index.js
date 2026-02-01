@@ -14,7 +14,7 @@ const appointmentRoutes = require('./appointment.routes');
 // const messageRoutes = require('./message.routes');
 const enrollmentRoutes = require('./enrollment.routes');
 
-const attendanceRoutes = require('../staff/attendance.routes');
+const attendanceRoutes = require('./attendance.routes');
 const activityRoutes = require('../staff/activity.routes');
 const incidentRoutes = require('./incident.routes');
 const chatRoutes = require('../admin/chat.routes');
@@ -29,7 +29,7 @@ router.use(tenantIsolation);
 // router.use('/dashboard', dashboardRoutes);
 router.use('/children', childRoutes);
 // router.use('/children', childrenRoutes);
-router.use('/appointment', appointmentRoutes);
+router.use('/appointments', appointmentRoutes);
 
 // router.use('/billing', billingRoutes);
 // router.use('/messages', messageRoutes);

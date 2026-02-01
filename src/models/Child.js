@@ -12,6 +12,7 @@ const childSchema = new mongoose.Schema({
   profile: {
     firstName: { type: String, required: true },
     lastName: { type: String, required: true },
+    address: { type: String },
     dateOfBirth: { type: Date, required: true },
     gender: {
       type: String,
@@ -121,17 +122,55 @@ const childSchema = new mongoose.Schema({
       default: false
     }
   },
+  // billingInfo: {
+  //   plan: String,
+  //   monthlyRate: Number,
+  //   discount: Number,
+  //   billingCycle: {
+  //     type: String,
+  //     enum: ['weekly', 'monthly', 'yearly'],
+  //     default: 'monthly'
+  //   }
+  // },
   billingInfo: {
-    plan: String,
-    monthlyRate: Number,
-    discount: Number,
-    billingCycle: {
-      type: String,
-      enum: ['weekly', 'monthly', 'yearly'],
-      default: 'monthly'
-    }
+  planId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: "Plan",
   },
+  customAmount: Number, // optional override
+  discount: Number,
+},
+
+    // Billing Information
+  tuitionFee: {
+    type: Number,
+    default: 1000, // Monthly tuition fee
+    required: true
+  },
+  monthlyFee: {
+    type: Number,
+    default: 1000 // Alias for tuitionFee
+  },
+  enrollmentFee: {
+    type: Number,
+    default: 0 // One-time enrollment fee
+  },
+  billingCycle: {
+    type: String,
+    enum: ['monthly', 'weekly', 'yearly'],
+    default: 'monthly'
+  },
+  
+  // Status
+  status: {
+    type: String,
+    enum: ['active', 'inactive', 'graduated', 'pending'],
+    default: 'active'
+  },
+  
+  // Additional Info
   notes: String,
+  
   status: {
     type: String,
     enum: ['active', 'inactive'],

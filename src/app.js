@@ -9,6 +9,10 @@ const rateLimit = require('express-rate-limit');
 const routes = require('./routes/index');
 const { errorHandler } = require('./middlewares/errorHandler');
 const ApiError = require('./utils/ApiError');
+const webhookController = require('./controllers/webhook.controller');
+const { asyncHandler } = require('./middlewares/asyncHandler');
+const cookieParser = require('cookie-parser');
+
 
 const app = express();
 
@@ -21,6 +25,16 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization','x-user-role']
 }));
 
+// app.post(
+//   '/api/v1/payments/webhook',
+//   express.raw({ type: 'application/json' }),
+//   asyncHandler(webhookController.handleStripeWebhook)
+// );
+app.post(
+  '/api/v1/payments/webhook',
+  express.raw({ type: 'application/json' }),
+  asyncHandler(webhookController.handleStripeWebhook.bind(webhookController))
+);
 
 // Rate limiting
 // const limiter = rateLimit({
@@ -34,6 +48,7 @@ app.use(cors({
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
+app.use(cookieParser());
 // Data sanitization against NoSQL injection
 app.use(mongoSanitize());
 

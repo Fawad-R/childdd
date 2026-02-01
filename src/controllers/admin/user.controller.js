@@ -2,6 +2,12 @@
 
 const User = require('../../models/User');
 const bcrypt = require('bcryptjs');
+const sendEmailService = require("../../services/send.email.service");
+const crypto = require("crypto");
+
+function generateTempPassword(length = 12) {
+  return crypto.randomBytes(length).toString("base64").slice(0, length);
+}
 
 exports.createUser = async (req, res, next) => {
   try {
@@ -23,8 +29,9 @@ exports.createUser = async (req, res, next) => {
     if (existing) {
       return res.status(409).json({ message: 'Email already exists' });
     }
+    const p = generateTempPassword(8);
 
-    const hashedPassword = await bcrypt.hash(password || 'default123', 10);
+    const hashedPassword = await bcrypt.hash(password || p, 10);
 
     const user = await User.create({
       email,
@@ -35,10 +42,20 @@ exports.createUser = async (req, res, next) => {
       createdBy: req.user._id,
       approvalStatus: role === 'admin' ? 'pending' : 'approved'
     });
+if(user.role=='parent'){
+
+  await sendEmailService.sendTempPasswordEmail({
+       name:user.name,
+       email:user.email,
+       tempPassword: p,
+       role: "parent",
+     });
+}
+
 
     res.status(201).json({ success: true, data: user });
   } catch (error) {
-    console.log('>>>>>>>>>>>>> error creating user',user)
+    console.log('>>>>>>>>>>>>> error creating user',error)
 
     next(error);
   }
@@ -174,3 +191,9 @@ exports.deleteUser = async (req, res, next) => {
     next(error);
   }
 };
+
+// controllers/auth/password.controller.js
+
+// const User = require('../../models/User');
+// const bcrypt = require('bcryptjs');
+

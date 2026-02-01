@@ -228,7 +228,7 @@ exports.getDocumentsByChild = async (req, res, next) => {
     const child = await Child.findOne({
       _id: req.params.id,
       tenantId: req.tenantId
-    }).select('documents profile.firstName profile.lastName');
+    });
 
     if (!child) return next(new ApiError(404, 'Child not found'));
 

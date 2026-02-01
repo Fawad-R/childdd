@@ -130,12 +130,13 @@ chatMessageSchema.post('save', async function() {
     if (!this.isDeleted) {
       // Get a plain content string for the lastMessage
       let displayContent = this.content;
-      
+      console.log('Updating lastMessage with content:', this.content);
       // If no text content but has attachments, create a descriptive message
       if (!displayContent && this.attachments && this.attachments.length > 0) {
         const attachmentType = this.attachments[0].type || 'file';
         displayContent = `Sent ${this.attachments.length} ${attachmentType}(s)`;
       }
+      console.log('Updating lastMessage with content:', displayContent);
       
       await Conversation.findByIdAndUpdate(
         this.conversationId,

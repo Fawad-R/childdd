@@ -15,7 +15,7 @@ const staffProfileSchema = new mongoose.Schema({
 
   role: {
     type: String,
-    enum: ['Teacher', 'Assistant', 'Admin'],
+    enum: ['Teacher', 'Assistant', 'Admin','staff'],
     required: true
   },
 

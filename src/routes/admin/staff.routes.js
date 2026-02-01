@@ -3,7 +3,8 @@
 const express = require('express');
 const router = express.Router();
 const staffController = require('../../controllers/admin/staff.controller');
-
+// /:id
+router.post('/attendance', staffController.markStaffAttendance);
 router.get('/', staffController.getAllStaff);
 router.get('/:id', staffController.getStaffById);
 router.post('/', staffController.createStaff);

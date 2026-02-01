@@ -14,4 +14,7 @@ router.post('/', childController.createMyChild);
 // Update child profile (only if belongs to parent)
 router.put('/:id', childController.updateMyChild);
 
+router.delete('/:id', childController.deleteChild);
+
+
 module.exports = router;

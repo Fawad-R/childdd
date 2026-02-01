@@ -1,173 +1,313 @@
-
-// ============================================================================
-// BILLING SERVICE
-// ============================================================================
-
-// services/billing.service.js
-const { Tenant,  } = require('../models/Tenant');
-const { TenantBilling,  } = require('../models/TenantBilling');
-const { ParentInvoice,  } = require('../models/Payment');
-const emailService = require('./email.service');
+// src/services/billing.service.js
+const ParentInvoice = require('../models/Billing');
+const TenantBilling = require('../models/TenantBilling');
+const Tenant = require('../models/Tenant');
+const User = require('../models/User');
+const Child = require('../models/Child');
+const ApiError = require('../utils/ApiError');
 
 class BillingService {
-  async generateTenantBilling(tenantId, month, year, generatedBy) {
-    const tenant = await Tenant.findById(tenantId);
-    
-    if (!tenant) {
-      throw new Error('Tenant not found');
-    }
-    
-    // Check if billing already exists for this period
-    const existing = await TenantBilling.findOne({
+  /**
+   * ================================================================
+   * PARENT INVOICE GENERATION
+   * ================================================================
+   */
+
+  /**
+   * Generate invoice number
+   */
+  generateInvoiceNumber(type = 'PI') {
+    const timestamp = Date.now();
+    const random = Math.floor(Math.random() * 1000).toString().padStart(3, '0');
+    return `${type}-${timestamp}-${random}`;
+  }
+
+  /**
+   * Create parent invoice
+   */
+  async createParentInvoice(data) {
+    const {
       tenantId,
-      'billingPeriod.month': month,
-      'billingPeriod.year': year
-    });
-    
-    if (existing) {
-      throw new Error('Billing already exists for this period');
-    }
-    
-    // Calculate breakdown
-    const breakdown = {
-      staffCount: tenant.currentCounts.staff,
-      staffRate: tenant.pricing.pricePerStaff,
-      staffTotal: tenant.currentCounts.staff * tenant.pricing.pricePerStaff,
-      
-      childrenCount: tenant.currentCounts.children,
-      childrenRate: tenant.pricing.pricePerChild,
-      childrenTotal: tenant.currentCounts.children * tenant.pricing.pricePerChild,
-      
-      adminCount: tenant.currentCounts.admins,
-      adminRate: tenant.pricing.pricePerAdmin,
-      adminTotal: tenant.currentCounts.admins * tenant.pricing.pricePerAdmin
-    };
-    
-    const subtotal = breakdown.staffTotal + breakdown.childrenTotal + breakdown.adminTotal;
-    const tax = {
-      rate: 0.1, // 10% tax
-      amount: subtotal * 0.1
-    };
-    const total = subtotal + tax.amount;
-    
-    // Generate invoice number
-    const invoiceNumber = `TB-${year}${String(month).padStart(2, '0')}-${tenant.subdomain.toUpperCase()}`;
-    
-    // Calculate due date (15 days from now)
-    const dueDate = new Date();
-    dueDate.setDate(dueDate.getDate() + 15);
-    
-    const billing = await TenantBilling.create({
-      tenantId,
-      billingPeriod: { month, year },
-      invoiceNumber,
-      breakdown,
-      subtotal,
-      tax,
-      total,
+      parentId,
+      childId,
+      billingPeriod,
+      lineItems,
       dueDate,
       generatedBy
-    });
-    
-    // Update tenant billing dates
-    tenant.billing.lastBillingDate = new Date();
-    tenant.billing.nextBillingDate = new Date(year, month, 1); // Next month
-    await tenant.save();
-    
-    return billing;
-  }
-  
-  async sendTenantInvoice(billing) {
-    const tenant = await Tenant.findById(billing.tenantId);
-    
-    await emailService.sendTenantInvoice(
-      tenant.contact.email,
-      {
-        invoiceNumber: billing.invoiceNumber,
-        total: billing.total,
-        dueDate: billing.dueDate,
-        breakdown: billing.breakdown
-      }
-    );
-  }
-  
-  async generateParentInvoice(parentId, childId, tenantId, billingPeriod, lineItems) {
+    } = data;
+
+    // Calculate totals
     const subtotal = lineItems.reduce((sum, item) => sum + item.amount, 0);
-    const tax = {
-      rate: 0.1,
-      amount: subtotal * 0.1
-    };
-    const total = subtotal + tax.amount;
-    
-    // Generate invoice number
-    const date = new Date();
-    const invoiceNumber = `PI-${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}-${Math.random().toString(36).substr(2, 6).toUpperCase()}`;
-    
-    const dueDate = new Date(billingPeriod.endDate);
-    dueDate.setDate(dueDate.getDate() + 15);
-    
+    const taxAmount = data.tax?.amount || 0;
+    const discountAmount = data.discount?.amount || 0;
+    const total = subtotal + taxAmount - discountAmount;
+
     const invoice = await ParentInvoice.create({
       tenantId,
       parentId,
       childId,
-      invoiceNumber,
+      invoiceNumber: this.generateInvoiceNumber('PI'),
       billingPeriod,
       lineItems,
       subtotal,
-      tax,
+      tax: {
+        rate: data.tax?.rate || 0,
+        amount: taxAmount
+      },
+      discount: {
+        amount: discountAmount,
+        reason: data.discount?.reason || ''
+      },
       total,
-      dueDate,
-      sentAt: new Date()
+      status: 'pending',
+      dueDate: dueDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
+      generatedBy,
+      notes: data.notes || ''
     });
-    
+
     return invoice;
   }
-  
-  async sendParentInvoice(invoice) {
-    const parent = await User.findById(invoice.parentId);
-    const child = await Child.findById(invoice.childId);
-    
-    await emailService.sendParentInvoice(
-      parent.email,
+
+  /**
+   * Generate monthly invoice for a child
+   */
+  async generateMonthlyParentInvoice(childId, month, year) {
+    const child = await Child.findById(childId)
+      .populate('parentId')
+      .populate('tenantId');
+
+    if (!child) throw new ApiError(404, 'Child not found');
+
+    const startDate = new Date(year, month - 1, 1);
+    const endDate = new Date(year, month, 0);
+
+    // Get tuition fee (from child's enrollment or tenant settings)
+    const tuitionFee = child.tuitionFee || 1000; // Default or from settings
+
+    const lineItems = [
       {
-        invoiceNumber: invoice.invoiceNumber,
-        childName: child.fullName,
-        total: invoice.total,
-        dueDate: invoice.dueDate,
-        lineItems: invoice.lineItems
+        description: `Monthly tuition for ${child.firstName} ${child.lastName}`,
+        quantity: 1,
+        rate: tuitionFee,
+        amount: tuitionFee,
+        category: 'tuition'
+      }
+    ];
+
+    // Add additional charges if any (meals, activities, etc.)
+    // This would come from attendance records, meal logs, etc.
+
+    return await this.createParentInvoice({
+      tenantId: child.tenantId._id,
+      parentId: child.parentId._id,
+      childId: child._id,
+      billingPeriod: { startDate, endDate },
+      lineItems,
+      dueDate: new Date(year, month, 5), // Due on 5th of next month
+      generatedBy: null // System generated
+    });
+  }
+
+  /**
+   * ================================================================
+   * TENANT BILLING GENERATION (SuperAdmin → Admin)
+   * ================================================================
+   */
+
+  /**
+   * Generate monthly billing for tenant
+   */
+  async generateTenantBilling(tenantId, month, year) {
+    const tenant = await Tenant.findById(tenantId);
+    if (!tenant) throw new ApiError(404, 'Tenant not found');
+
+    // Get current counts
+    const staffCount = await User.countDocuments({
+      tenantId,
+      role: 'staff',
+      status: 'active'
+    });
+
+    const adminCount = await User.countDocuments({
+      tenantId,
+      role: 'admin',
+      status: 'active'
+    });
+
+    const childrenCount = await Child.countDocuments({
+      tenantId,
+      status: 'active'
+    });
+
+    // Update tenant current counts
+    tenant.currentCounts = {
+      staff: staffCount,
+      children: childrenCount,
+      admins: adminCount
+    };
+    await tenant.save();
+
+    // Calculate charges
+    const staffTotal = staffCount * tenant.pricing.pricePerStaff;
+    const childrenTotal = childrenCount * tenant.pricing.pricePerChild;
+    const adminTotal = adminCount * tenant.pricing.pricePerAdmin;
+    const subtotal = staffTotal + childrenTotal + adminTotal;
+
+    // Tax calculation (if applicable)
+    const taxRate = 0; // Set your tax rate
+    const taxAmount = subtotal * taxRate;
+
+    const billing = await TenantBilling.create({
+      tenantId,
+      billingPeriod: { month, year },
+      invoiceNumber: this.generateInvoiceNumber('TB'),
+      breakdown: {
+        staffCount,
+        staffRate: tenant.pricing.pricePerStaff,
+        staffTotal,
+        childrenCount,
+        childrenRate: tenant.pricing.pricePerChild,
+        childrenTotal,
+        adminCount,
+        adminRate: tenant.pricing.pricePerAdmin,
+        adminTotal
+      },
+      subtotal,
+      tax: {
+        rate: taxRate,
+        amount: taxAmount
+      },
+      total: subtotal + taxAmount,
+      status: 'pending',
+      dueDate: new Date(year, month, 1), // Due on 1st of next month
+      generatedBy: null // System generated
+    });
+
+    return billing;
+  }
+
+  /**
+   * Generate billing for all active tenants
+   */
+  async generateAllTenantBillings(month, year) {
+    const tenants = await Tenant.find({
+      status: 'active',
+      approvalStatus: 'approved'
+    });
+
+    const billings = [];
+
+    for (const tenant of tenants) {
+      try {
+        const billing = await this.generateTenantBilling(tenant._id, month, year);
+        billings.push(billing);
+      } catch (error) {
+        console.error(`Error generating billing for tenant ${tenant._id}:`, error);
+      }
+    }
+
+    return billings;
+  }
+
+  /**
+   * ================================================================
+   * INVOICE MANAGEMENT
+   * ================================================================
+   */
+
+  /**
+   * Mark invoice as paid
+   */
+  async markInvoiceAsPaid(invoiceId, modelType = 'ParentInvoice') {
+    const Model = modelType === 'ParentInvoice' ? ParentInvoice : TenantBilling;
+    
+    const invoice = await Model.findById(invoiceId);
+    if (!invoice) throw new ApiError(404, 'Invoice not found');
+
+    invoice.status = 'paid';
+    invoice.paidAt = new Date();
+    invoice.paidAmount = invoice.total;
+    
+    await invoice.save();
+    return invoice;
+  }
+
+  /**
+   * Send invoice reminder
+   */
+  async sendInvoiceReminder(invoiceId) {
+    const invoice = await ParentInvoice.findById(invoiceId)
+      .populate('parentId');
+
+    if (!invoice) throw new ApiError(404, 'Invoice not found');
+
+    // Add reminder record
+    invoice.reminders.push({
+      sentAt: new Date(),
+      method: 'email'
+    });
+    await invoice.save();
+
+    // TODO: Send actual email/notification
+    console.log(`Reminder sent to ${invoice.parentId.email}`);
+
+    return invoice;
+  }
+
+  /**
+   * Check and mark overdue invoices
+   */
+  async checkOverdueInvoices() {
+    const now = new Date();
+
+    // Update parent invoices
+    await ParentInvoice.updateMany(
+      {
+        status: 'pending',
+        dueDate: { $lt: now }
+      },
+      {
+        status: 'overdue'
       }
     );
+
+    // Update tenant billings
+    await TenantBilling.updateMany(
+      {
+        status: 'pending',
+        dueDate: { $lt: now }
+      },
+      {
+        status: 'overdue'
+      }
+    );
+
+    console.log('Overdue invoices updated');
   }
-  
-  async processPayment(invoiceId, paymentData) {
-    // This would integrate with Stripe or other payment gateway
-    // For now, basic implementation
-    
-    const { Payment } = require('../models');
-    
-    const payment = await Payment.create({
-      ...paymentData,
-      invoiceId,
-      status: 'completed',
-      paymentDate: new Date()
-    });
-    
-    // Update invoice status
-    if (paymentData.invoiceModel === 'ParentInvoice') {
-      await ParentInvoice.findByIdAndUpdate(invoiceId, {
-        status: 'paid',
-        paidAt: new Date(),
-        paidAmount: paymentData.amount
-      });
-    } else {
-      await TenantBilling.findByIdAndUpdate(invoiceId, {
-        status: 'paid',
-        paidAt: new Date(),
-        paidAmount: paymentData.amount
-      });
-    }
-    
-    return payment;
+
+  /**
+   * Get invoice statistics
+   */
+  async getInvoiceStats(tenantId, startDate, endDate) {
+    const parentInvoices = await ParentInvoice.aggregate([
+      {
+        $match: {
+          tenantId: tenantId,
+          createdAt: { $gte: startDate, $lte: endDate }
+        }
+      },
+      {
+        $group: {
+          _id: '$status',
+          count: { $sum: 1 },
+          totalAmount: { $sum: '$total' }
+        }
+      }
+    ]);
+
+    return {
+      parentInvoices
+    };
   }
 }
 

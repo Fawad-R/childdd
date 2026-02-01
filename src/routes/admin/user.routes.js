@@ -12,4 +12,5 @@ router.patch('/:id/status',   userController.changeStatus);
 router.patch('/:id/approval',   userController.approveAdmin);
 router.delete('/:id',   userController.deleteUser);
 
+
 module.exports = router;

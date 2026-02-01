@@ -8,20 +8,20 @@ const StaffProfile = require("../../models/Staff");
  * Helper function to get staff's classroom
  */
 const getStaffClassroom = async (userId, tenantId) => {
-  const staffProfile = await StaffProfile.findOne({ 
-    userId, 
+  const staffProfile = await StaffProfile.findOne({
+    userId,
     tenantId,
-    status: 'active'
+    status: "active",
   });
-  
+
   if (!staffProfile) {
-    throw new ApiError(404, 'Staff profile not found');
+    throw new ApiError(404, "Staff profile not found");
   }
-  
+
   if (!staffProfile.classroom) {
-    throw new ApiError(403, 'No classroom assigned to this staff member');
+    throw new ApiError(403, "No classroom assigned to this staff member");
   }
-  
+
   return staffProfile.classroom;
 };
 
@@ -32,12 +32,12 @@ const verifyChildInClassroom = async (childId, staffClassroomId, tenantId) => {
   const child = await Child.findOne({
     _id: childId,
     tenantId,
-    'classroom.current': staffClassroomId,
+    "classroom.current": staffClassroomId,
     status: "active",
   });
 
   if (!child) {
-    throw new ApiError(404, 'Child not found in your classroom or not active');
+    throw new ApiError(404, "Child not found in your classroom or not active");
   }
 
   return child;
@@ -48,6 +48,16 @@ const verifyChildInClassroom = async (childId, staffClassroomId, tenantId) => {
  * Creates OR updates the activity log for a child on a specific day.
  * Staff can only create logs for children in their classroom.
  */
+
+const normalizeMealTime = (meal, baseDate) => {
+  if (meal.time) return meal;
+
+  return {
+    ...meal,
+    time: baseDate || new Date(),
+  };
+};
+
 exports.createActivityLog = async (req, res, next) => {
   try {
     console.log(">>>>>>>>> act", req.body);
@@ -59,10 +69,17 @@ exports.createActivityLog = async (req, res, next) => {
     }
 
     // 2️⃣ Get staff's classroom
-    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
+    const staffClassroomId = await getStaffClassroom(
+      req.user._id,
+      req.tenantId,
+    );
 
     // 3️⃣ Verify child belongs to staff's classroom
-    const child = await verifyChildInClassroom(childId, staffClassroomId, req.tenantId);
+    const child = await verifyChildInClassroom(
+      childId,
+      staffClassroomId,
+      req.tenantId,
+    );
 
     // 4️⃣ Parse date range
     const start = new Date(rest.date || Date.now());
@@ -79,7 +96,7 @@ exports.createActivityLog = async (req, res, next) => {
 
     // 6️⃣ Parse and normalize data
     const parseIfString = (value) => {
-      if (typeof value === 'string') {
+      if (typeof value === "string") {
         try {
           return JSON.parse(value);
         } catch (e) {
@@ -94,7 +111,12 @@ exports.createActivityLog = async (req, res, next) => {
     let naps = parseIfString(rest.naps);
     let diaperChanges = parseIfString(rest.diaperChanges);
 
-    meals = Array.isArray(meals) ? meals : [];
+    // meals = Array.isArray(meals) ? meals : [];
+    const baseDate = rest.date ? new Date(rest.date) : new Date();
+
+    meals = Array.isArray(meals)
+      ? meals.map((meal) => normalizeMealTime(meal, baseDate))
+      : [];
     activities = Array.isArray(activities) ? activities : [];
     naps = Array.isArray(naps) ? naps : [];
     diaperChanges = Array.isArray(diaperChanges) ? diaperChanges : [];
@@ -103,7 +125,7 @@ exports.createActivityLog = async (req, res, next) => {
     if (mood?.overall) {
       mood = {
         ...mood,
-        overall: mood.overall.toLowerCase()
+        overall: mood.overall.toLowerCase(),
       };
     }
 
@@ -111,7 +133,7 @@ exports.createActivityLog = async (req, res, next) => {
     if (existing) {
       const updates = {
         $push: {},
-        $set: {}
+        $set: {},
       };
 
       if (meals.length > 0) {
@@ -135,8 +157,8 @@ exports.createActivityLog = async (req, res, next) => {
       }
 
       if (rest.notes) {
-        updates.$set.notes = existing.notes 
-          ? `${existing.notes}\n${rest.notes}` 
+        updates.$set.notes = existing.notes
+          ? `${existing.notes}\n${rest.notes}`
           : rest.notes;
       }
 
@@ -147,7 +169,7 @@ exports.createActivityLog = async (req, res, next) => {
       if (rest.supplies) {
         updates.$set.supplies = {
           ...existing.supplies?.toObject?.(),
-          ...rest.supplies
+          ...rest.supplies,
         };
       }
 
@@ -165,7 +187,7 @@ exports.createActivityLog = async (req, res, next) => {
       const updatedLog = await ActivityLog.findByIdAndUpdate(
         existing._id,
         updates,
-        { new: true, runValidators: true }
+        { new: true, runValidators: true },
       );
 
       return res.status(200).json({
@@ -190,7 +212,7 @@ exports.createActivityLog = async (req, res, next) => {
       mood,
       tenantId: req.tenantId,
       childId: child._id,
-      recordedBy: req.user._id
+      recordedBy: req.user._id,
     };
 
     console.log(">>>>>>>>> Creating new log", JSON.stringify(payload, null, 2));
@@ -220,14 +242,21 @@ exports.updateActivityLog = async (req, res, next) => {
     if (!childId) return next(new ApiError(400, "childId is required"));
 
     // Get staff's classroom
-    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
+    const staffClassroomId = await getStaffClassroom(
+      req.user._id,
+      req.tenantId,
+    );
 
     // Verify child belongs to staff's classroom
-    const child = await verifyChildInClassroom(childId, staffClassroomId, req.tenantId);
+    const child = await verifyChildInClassroom(
+      childId,
+      staffClassroomId,
+      req.tenantId,
+    );
 
     // Parse and normalize data
     const parseIfString = (value) => {
-      if (typeof value === 'string') {
+      if (typeof value === "string") {
         try {
           return JSON.parse(value);
         } catch (e) {
@@ -242,7 +271,12 @@ exports.updateActivityLog = async (req, res, next) => {
     let naps = parseIfString(rest.naps);
     let diaperChanges = parseIfString(rest.diaperChanges);
 
-    meals = Array.isArray(meals) ? meals : [];
+    // meals = Array.isArray(meals) ? meals : [];
+    const baseDate = rest.date ? new Date(rest.date) : new Date();
+
+    meals = Array.isArray(meals)
+      ? meals.map((meal) => normalizeMealTime(meal, baseDate))
+      : [];
     activities = Array.isArray(activities) ? activities : [];
     naps = Array.isArray(naps) ? naps : [];
     diaperChanges = Array.isArray(diaperChanges) ? diaperChanges : [];
@@ -251,7 +285,7 @@ exports.updateActivityLog = async (req, res, next) => {
     if (mood?.overall) {
       mood = {
         ...mood,
-        overall: mood.overall.toLowerCase()
+        overall: mood.overall.toLowerCase(),
       };
     }
 
@@ -266,13 +300,13 @@ exports.updateActivityLog = async (req, res, next) => {
       activities,
       naps,
       diaperChanges,
-      mood
+      mood,
     };
 
     const updatedLog = await ActivityLog.findOneAndUpdate(
       { _id: id, tenantId: req.tenantId, childId: child._id },
       payload,
-      { new: true, runValidators: true }
+      { new: true, runValidators: true },
     );
 
     if (!updatedLog) return next(new ApiError(404, "Activity log not found"));
@@ -292,27 +326,32 @@ exports.getActivityLogs = async (req, res, next) => {
   try {
     const { classroomId, date } = req.query;
     const tenantId = req.tenantId;
-    
+
     // Get staff's classroom
     const staffClassroomId = await getStaffClassroom(req.user._id, tenantId);
-    
+
     // Verify requested classroom matches staff's classroom
     if (classroomId && classroomId !== staffClassroomId.toString()) {
-      return next(new ApiError(403, "You can only access logs for your assigned classroom"));
+      return next(
+        new ApiError(
+          403,
+          "You can only access logs for your assigned classroom",
+        ),
+      );
     }
-    
+
     const targetDate = date ? new Date(date) : new Date();
     const start = new Date(targetDate);
     start.setHours(0, 0, 0, 0);
     const end = new Date(targetDate);
     end.setHours(23, 59, 59, 999);
-    
+
     const children = await Child.find({
       tenantId,
       status: "active",
       "classroom.current": staffClassroomId,
     }).select("profile.firstName profile.lastName profile.avatar");
-    
+
     if (!children.length) {
       return res.json({
         success: true,
@@ -321,23 +360,23 @@ exports.getActivityLogs = async (req, res, next) => {
         logs: [],
       });
     }
-    
+
     const childIds = children.map((c) => c._id);
-    
+
     const logs = await ActivityLog.find({
       tenantId,
       childId: { $in: childIds },
       date: { $gte: start, $lte: end },
     });
-    
+
     const logMap = new Map();
     logs.forEach((log) => {
       logMap.set(log.childId.toString(), log);
     });
-    
+
     const response = children.map((child) => {
       const log = logMap.get(child._id.toString());
-      
+
       return {
         _id: log?._id || null,
         childId: child._id,
@@ -358,11 +397,11 @@ exports.getActivityLogs = async (req, res, next) => {
           notes: log.notes || "",
           recordedBy: log.recordedBy,
           createdAt: log.createdAt,
-          updatedAt: log.updatedAt
-        })
+          updatedAt: log.updatedAt,
+        }),
       };
     });
-    
+
     res.json({
       success: true,
       date: start,
@@ -378,7 +417,10 @@ exports.getActivityLogs = async (req, res, next) => {
 exports.getActivityLogById = async (req, res, next) => {
   try {
     // Get staff's classroom
-    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
+    const staffClassroomId = await getStaffClassroom(
+      req.user._id,
+      req.tenantId,
+    );
 
     const log = await ActivityLog.findById(req.params.id)
       .populate("childId", "firstName lastName dateOfBirth classroom")
@@ -389,8 +431,13 @@ exports.getActivityLogById = async (req, res, next) => {
     }
 
     // Verify log's child is in staff's classroom
-    if (log.childId?.classroom?.current?.toString() !== staffClassroomId.toString()) {
-      return next(new ApiError(403, "You don't have access to this activity log"));
+    if (
+      log.childId?.classroom?.current?.toString() !==
+      staffClassroomId.toString()
+    ) {
+      return next(
+        new ApiError(403, "You don't have access to this activity log"),
+      );
     }
 
     res.json({
@@ -406,17 +453,28 @@ exports.getActivityLogById = async (req, res, next) => {
 exports.deleteActivityLog = async (req, res, next) => {
   try {
     // Get staff's classroom
-    const staffClassroomId = await getStaffClassroom(req.user._id, req.tenantId);
+    const staffClassroomId = await getStaffClassroom(
+      req.user._id,
+      req.tenantId,
+    );
 
-    const log = await ActivityLog.findById(req.params.id).populate("childId", "classroom");
+    const log = await ActivityLog.findById(req.params.id).populate(
+      "childId",
+      "classroom",
+    );
 
     if (!log) {
       return next(new ApiError(404, "Log not found"));
     }
 
     // Verify log's child is in staff's classroom
-    if (log.childId?.classroom?.current?.toString() !== staffClassroomId.toString()) {
-      return next(new ApiError(403, "You don't have access to delete this activity log"));
+    if (
+      log.childId?.classroom?.current?.toString() !==
+      staffClassroomId.toString()
+    ) {
+      return next(
+        new ApiError(403, "You don't have access to delete this activity log"),
+      );
     }
 
     await ActivityLog.findByIdAndDelete(req.params.id);
@@ -436,17 +494,22 @@ exports.getActivityReportData = async ({
   childIds,
   classroomIds,
   dateRange,
-  staffUserId // ✅ Pass staff userId to verify access
+  staffUserId, // ✅ Pass staff userId to verify access
 }) => {
   // Verify staff has access to the requested classroom
   if (staffUserId) {
     const staffClassroomId = await getStaffClassroom(staffUserId, tenantId);
-    
+
     // If classroomIds provided, verify staff owns it
     if (classroomIds?.length) {
-      const hasAccess = classroomIds.some(id => id.toString() === staffClassroomId.toString());
+      const hasAccess = classroomIds.some(
+        (id) => id.toString() === staffClassroomId.toString(),
+      );
       if (!hasAccess) {
-        throw new ApiError(403, "You don't have access to this classroom's data");
+        throw new ApiError(
+          403,
+          "You don't have access to this classroom's data",
+        );
       }
     }
   }
@@ -491,7 +554,7 @@ exports.getActivityReportData = async ({
       acc.diapers += log.diaperChanges?.length || 0;
       return acc;
     },
-    { totalDays: 0, meals: 0, naps: 0, activities: 0, diapers: 0 }
+    { totalDays: 0, meals: 0, naps: 0, activities: 0, diapers: 0 },
   );
 
   return {
@@ -507,22 +570,22 @@ exports.getActivityReportData = async ({
 
 exports.getActivityLogsParent = async (req, res, next) => {
   try {
-    const { classroomId, childId, date } = req.query
-    const tenantId = req.user.tenantId
+    const { classroomId, childId, date } = req.query;
+    const tenantId = req.user.tenantId;
 
     if (!classroomId && !childId) {
       return next(
-        new ApiError(400, "Either classroomId or childId is required")
-      )
+        new ApiError(400, "Either classroomId or childId is required"),
+      );
     }
 
-    const targetDate = date ? new Date(date) : new Date()
-    const start = new Date(targetDate)
-    start.setHours(0, 0, 0, 0)
-    const end = new Date(targetDate)
-    end.setHours(23, 59, 59, 999)
+    const targetDate = date ? new Date(date) : new Date();
+    const start = new Date(targetDate);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(targetDate);
+    end.setHours(23, 59, 59, 999);
 
-    let children = []
+    let children = [];
 
     // ===============================
     // MODE 1: CHILD-BASED (PARENT)
@@ -532,17 +595,17 @@ exports.getActivityLogsParent = async (req, res, next) => {
         _id: childId,
         tenantId,
         status: "active",
-      }).select("profile.firstName profile.lastName profile.avatar")
+      }).select("profile.firstName profile.lastName profile.avatar");
 
       if (!child) {
         return res.json({
           success: true,
           date: targetDate,
           logs: [],
-        })
+        });
       }
 
-      children = [child]
+      children = [child];
     }
 
     // ===============================
@@ -553,28 +616,28 @@ exports.getActivityLogsParent = async (req, res, next) => {
         tenantId,
         status: "active",
         "classroom.current": classroomId,
-      }).select("profile.firstName profile.lastName profile.avatar")
+      }).select("profile.firstName profile.lastName profile.avatar");
     }
 
-    const childIds = children.map((c) => c._id)
-    console.log('children >>',children)
-    console.log('childIds >>',childIds)
+    const childIds = children.map((c) => c._id);
+    console.log("children >>", children);
+    console.log("childIds >>", childIds);
     const logs = await ActivityLog.find({
       tenantId,
       childId: { $in: childIds },
       date: { $gte: start, $lte: end },
-    })
-    console.log('logs >>>',logs)
-    const logMap = new Map()
+    });
+    console.log("logs >>>", logs);
+    const logMap = new Map();
     logs.forEach((log) => {
-      logMap.set(log.childId.toString(), log)
-    })
+      logMap.set(log.childId.toString(), log);
+    });
 
-    console.log('logs are herrrr',logs)
-    console.log('logMap herrrr',logMap)
+    console.log("logs are herrrr", logs);
+    console.log("logMap herrrr", logMap);
     const response = children.map((child) => {
-      const log = logMap.get(child._id.toString())
-      console.log('log herrrr',log)
+      const log = logMap.get(child._id.toString());
+      console.log("log herrrr", log);
       return {
         _id: log?._id || null,
         childId: child._id,
@@ -597,8 +660,8 @@ exports.getActivityLogsParent = async (req, res, next) => {
           createdAt: log.createdAt,
           updatedAt: log.updatedAt,
         }),
-      }
-    })
+      };
+    });
 
     res.json({
       success: true,
@@ -606,8 +669,86 @@ exports.getActivityLogsParent = async (req, res, next) => {
       classroomId: classroomId || null,
       childId: childId || null,
       logs: response,
-    })
+    });
   } catch (err) {
-    next(err)
+    next(err);
   }
-}
+};
+
+exports.getActivityLogsParentDashboard = async (req, res, next) => {
+  try {
+    const { childId } = req.query;
+    const tenantId = req.user.tenantId;
+
+    if (!childId) {
+      return next(
+        new ApiError(400, "childId is required"),
+      );
+    }
+
+    // Use today's date
+    const targetDate = new Date();
+    const start = new Date(targetDate);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(targetDate);
+    end.setHours(23, 59, 59, 999);
+
+    // Fetch the child
+    const child = await Child.findOne({
+      _id: childId,
+      tenantId,
+      status: "active",
+    }).select("profile.firstName profile.lastName profile.avatar");
+
+    if (!child) {
+      return res.json({
+        success: true,
+        date: targetDate,
+        logs: [],
+      });
+    }
+
+    // Fetch logs for this child today
+    const logs = await ActivityLog.find({
+      tenantId,
+      childId: child._id,
+      // date: { $gte: start },
+    });
+    console.log("child herrrrrrrrrr >>>", child);  
+    console.log("logs herrrrrrrrrr >>>", logs);  
+    const log = logs[0]; // Assuming one log per day per child
+
+    const response = {
+      _id: log?._id || null,
+      childId: child._id,
+      childName: `${child.profile.firstName} ${child.profile.lastName}`,
+      childAvatar: child.profile.avatar || null,
+      hasLog: !!log,
+      ...(log && {
+        date: log.date,
+        meals: log.meals || [],
+        naps: log.naps || [],
+        diaperChanges: log.diaperChanges || [],
+        activities: log.activities || [],
+        mood: log.mood || {},
+        milestones: log.milestones || [],
+        supplies: log.supplies || {},
+        healthObservations: log.healthObservations || [],
+        photos: log.photos || [],
+        notes: log.notes || "",
+        recordedBy: log.recordedBy,
+        createdAt: log.createdAt,
+        updatedAt: log.updatedAt,
+      }),
+    };
+
+    res.json({
+      success: true,
+      date: start,
+      childId: childId,
+      logs: [response],
+    });
+  } catch (err) {
+    next(err);
+  }
+};

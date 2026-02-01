@@ -39,6 +39,7 @@ const userSchema = new mongoose.Schema({
     firstName: { type: String },
     lastName: { type: String },
     // fullName: { type: String },
+    uploadedFile:String,
     phone: String,
     avatar: String,
     address: {
@@ -53,7 +54,7 @@ const userSchema = new mongoose.Schema({
   // Account Status
   status: {
     type: String,
-    enum: ['pending', 'active', 'inactive', 'suspended'],
+    enum: ['pending', 'active', 'inactive', 'suspended','Active'],
     default: 'pending'
   },
   
@@ -65,10 +66,31 @@ const userSchema = new mongoose.Schema({
       return this.role === 'admin' ? 'pending' : 'approved';
     }
   },
-  
+   
+  stripe: {
+    customerId: String, // Stripe customer ID
+    paymentMethods: [{
+      id: String,
+      // type: String, // 'card', 'bank_account'
+       type: { type: String },
+      last4: String,
+      brand: String,
+      isDefault: Boolean
+    }]
+  },
   isActive: {
     type: Boolean,
     default: true
+  },
+
+  phoneNumber: {
+    type: String,
+  },
+  designation: {
+    type: String,
+  },
+  emergencyContact: {
+    type: Number,
   },
   
   isVerified: {
@@ -82,6 +104,32 @@ const userSchema = new mongoose.Schema({
   passwordResetToken: String,
   passwordResetExpires: Date,
   verificationToken: String,
+
+  // For Parent users - tracks payments they've made for childcare
+paymentStats: {
+  totalPaid: {
+    type: Number,
+    default: 0
+  },
+  lastPaymentDate: Date,
+  paymentCount: {
+    type: Number,
+    default: 0
+  }
+},
+
+// For Admin users - tracks platform subscription payments
+platformPaymentStats: {
+  totalPaid: {
+    type: Number,
+    default: 0
+  },
+  lastPaymentDate: Date,
+  paymentCount: {
+    type: Number,
+    default: 0
+  }
+},
   
   // Preferences
   preferences: {

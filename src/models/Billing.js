@@ -1,5 +1,5 @@
 // ============================================================================
-// 12. PARENT INVOICE / BILLING MODEL (COMPLETED)
+// UPDATED PARENT INVOICE MODEL
 // ============================================================================
 const { default: mongoose } = require("mongoose");
 
@@ -19,6 +19,13 @@ const parentInvoiceSchema = new mongoose.Schema({
   childId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Child',
+    required: true
+  },
+
+  // ✅ NEW: Direct plan reference
+  planId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Plan',
     required: true
   },
 
@@ -117,6 +124,31 @@ const parentInvoiceSchema = new mongoose.Schema({
 
 }, {
   timestamps: true
+});
+
+// ✅ NEW: Add index for plan-based queries
+parentInvoiceSchema.index({ planId: 1, status: 1 });
+parentInvoiceSchema.index({ tenantId: 1, planId: 1 });
+
+parentInvoiceSchema.pre('validate', async function (next) {
+  if (this.invoiceNumber) return next();
+
+  const year = new Date().getFullYear();
+
+  const lastInvoice = await mongoose.model('ParentInvoice')
+    .findOne({ invoiceNumber: new RegExp(`^INV-${year}`) })
+    .sort({ createdAt: -1 })
+    .select('invoiceNumber');
+
+  let nextNumber = 1;
+
+  if (lastInvoice) {
+    const lastSeq = parseInt(lastInvoice.invoiceNumber.split('-').pop(), 10);
+    nextNumber = lastSeq + 1;
+  }
+
+  this.invoiceNumber = `INV-${year}-${String(nextNumber).padStart(6, '0')}`;
+  next();
 });
 
 module.exports = mongoose.model('ParentInvoice', parentInvoiceSchema);

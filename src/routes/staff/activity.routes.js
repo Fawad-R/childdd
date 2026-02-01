@@ -6,6 +6,7 @@ const activityLogController = require('../../controllers/staff/activity.controll
 router.post('/', activityLogController.createActivityLog);
 router.get('/', activityLogController.getActivityLogs);
 router.get('/activity-log', activityLogController.getActivityLogsParent);
+router.get('/dashboard/activity-log', activityLogController.getActivityLogsParentDashboard);
 router.get('/:id', activityLogController.getActivityLogById);
 router.put('/:id', activityLogController.updateActivityLog);
 router.delete('/:id', activityLogController.deleteActivityLog);

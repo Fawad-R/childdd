@@ -73,7 +73,7 @@ const conversationSchema = new mongoose.Schema({
       ref: 'User'
     },
     timestamp: Date,
-    type: String
+    type: mongoose.Schema.Types.Mixed,
   },
 
   // Created by

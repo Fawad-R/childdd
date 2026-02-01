@@ -34,6 +34,10 @@ exports.clockIn = async (req, res, next) => {
       location,
     };
 
+     // 🔥 THIS IS WHERE IT GOES
+    record.attendanceStatus = 'present';
+    record.markedByAdmin = false;
+    
     await record.save();
 
     res.json({ success: true, data: record });
@@ -110,6 +114,87 @@ exports.getTimesheet = async (req, res, next) => {
     next(err);
   }
 };
+
+exports.getTimesheetLast40Days = async (req, res, next) => {
+  try {
+    const user = req.user;
+
+    // Today end
+    const endDate = moment().endOf("day").toDate();
+
+    // 40 days before today start
+    const startDate = moment()
+      .subtract(40, "days")
+      .startOf("day")
+      .toDate();
+
+    const records = await TimeTracking.find({
+      tenantId: user.tenantId,
+      userId: user._id,
+      date: { $gte: startDate, $lte: endDate },
+    }).sort({ date: -1 });
+
+    res.json({
+      success: true,
+      data: records,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+
+exports.getTimesheetAdmin = async (req, res, next) => {
+  try {
+    const user = req.user;
+    const { month, year,userId } = req.query;
+
+    const startDate = month && year
+      ? moment(`${year}-${month}-01`).startOf('month').toDate()
+      : moment().startOf('month').toDate();
+
+    const endDate = moment(startDate).endOf('month').toDate();
+
+
+    console.log("Fetching timesheet for req.query:", req.query);
+    console.log("Fetching timesheet for:", user);
+    const records = await TimeTracking.find({
+      tenantId: user.tenantId,
+      userId: userId,
+      date: { $gte: startDate, $lte: endDate },
+    }).sort({ date: -1 });
+    console.log("Fetching timesheet for records:", records);
+
+    res.json({ success: true, data: records });
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.getTimesheetAll = async (req, res, next) => {
+  try {
+    const tenantId = req.user.tenantId;
+    const { startDate, endDate } = req.query;
+
+    const start = startDate
+      ? moment(startDate).startOf('day').toDate()
+      : moment().startOf('day').toDate();
+
+    const end = endDate
+      ? moment(endDate).endOf('day').toDate()
+      : moment().endOf('day').toDate();
+
+    const records = await TimeTracking.find({
+      tenantId,
+      // date: { $gte: start, $lte: end }
+    }).populate('userId', 'name');
+
+    res.json({ success: true, data: records });
+  } catch (err) {
+    next(err);
+  }
+};
+
 
 // ======================= DELETE =======================
 exports.deleteTimesheet = async (req, res, next) => {

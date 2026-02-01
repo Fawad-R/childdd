@@ -8,59 +8,84 @@ const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const  User  = require('../models/User');
 const emailService = require('./email.service');
+  const Tenant = require("../models/Tenant");
 
 class AuthService {
-  async register(userData) {
-    const { email, password, role, profile, tenantId } = userData;
-    
-    // Check if user exists
-    console.log('Existing user check for registration b:');
 
-    const existingUser = await User.findOne({ email });
-    console.log('Existing user check for registration:', existingUser);
-    if (existingUser) {
-      throw new Error('Email already registered');
-    }
-    
-    // Hash password
-    const hashedPassword = await bcrypt.hash(password, 12);
-    
-    // Generate verification token
-    const verificationToken = crypto.randomBytes(32).toString('hex');
-    
-    // Create user
-    const user = await User.create({
-      email,
-      password: hashedPassword,
-      role,
-      profile,
-      tenantId,
-      verificationToken,
-      status: role === 'admin' ? 'pending' : 'active'
-    });
-    
-    // Send verification email
-    // await emailService.sendVerificationEmail(email, verificationToken);
-    
-    // Generate tokens
-    const accessToken = this.generateAccessToken(user._id, role);
-    const refreshToken = this.generateRefreshToken(user._id);
-    
-    // Save refresh token
-    user.refreshToken = refreshToken;
-    await user.save();
-    
-    return {
-      user: {
-        id: user._id,
-        email: user.email,
-        role: user.role,
-        profile: user.profile
-      },
-      accessToken,
-      refreshToken
-    };
+async register(userData) {
+  const { email, password, role, profile } = userData;
+
+  // 1. Check if user exists
+  const existingUser = await User.findOne({ email });
+  if (existingUser) {
+    throw new Error("Email already registered");
   }
+
+  // 2. Hash password
+  const hashedPassword = await bcrypt.hash(password, 12);
+
+  // 3. Generate verification token
+  const verificationToken = crypto.randomBytes(32).toString("hex");
+
+  let tenant = null;
+
+  // 4. AUTO-CREATE TENANT FOR ADMIN
+  if (role === "admin") {
+    tenant = await Tenant.create({
+      name: `${profile?.firstName || "New"} Daycare`,
+      subdomain: email.split("@")[0] + "-" + Date.now(),
+      contact: {
+        email,
+        phone: profile?.phone || "0000000000",
+      },
+      capacity: {
+        expectedStaff: 0,
+        expectedChildren: 0,
+        expectedAdmins: 1,
+      },
+      status: "inactive",
+      approvalStatus: "pending",
+    });
+  }
+
+  // 5. Create user
+  const user = await User.create({
+    email,
+    password: hashedPassword,
+    role,
+    profile,
+    tenantId: tenant?._id || null,
+    verificationToken,
+    status: role === "admin" ? "pending" : "active",
+  });
+
+  // 6. Link tenant owner
+  if (tenant) {
+    tenant.owner = user._id;
+    tenant.currentCounts.admins = 1;
+    await tenant.save();
+  }
+
+  // 7. Tokens
+  const accessToken = this.generateAccessToken(user._id, role);
+  const refreshToken = this.generateRefreshToken(user._id);
+
+  user.refreshToken = refreshToken;
+  await user.save();
+
+  return {
+    user: {
+      id: user._id,
+      email: user.email,
+      role: user.role,
+      tenantId: user.tenantId,
+      profile: user.profile,
+    },
+    accessToken,
+    refreshToken,
+  };
+}
+
   
   async login(email, password) {
     // Find user with password
@@ -91,6 +116,7 @@ class AuthService {
     // Update user
     user.refreshToken = refreshToken;
     user.lastLogin = new Date();
+    console.log('>>>>>>>>>>>>>>>> before save user',user)
     await user.save();
     
     return {
@@ -106,12 +132,22 @@ class AuthService {
     };
   }
   
-  async logout(userId) {
-    await User.findByIdAndUpdate(userId, {
-      refreshToken: null
-    });
+// auth.service.js
+async  logout(userId, res) {
+  try {
+    if (!userId) throw new Error("User ID is required for logout");
+
+    // Clear refresh token in DB
+    const user = await User.findByIdAndUpdate(userId, { refreshToken: null });
+    console.log("User after logout:", user);
+
+    return user;
+  } catch (err) {
+    console.error("Logout error:", err);
+    throw err;
   }
-  
+}
+
   async refreshToken(refreshToken) {
     try {
       const decoded = jwt.verify(refreshToken, process.env.JWT_REFRESH_SECRET);

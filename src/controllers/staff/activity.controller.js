@@ -674,3 +674,81 @@ exports.getActivityLogsParent = async (req, res, next) => {
     next(err);
   }
 };
+
+exports.getActivityLogsParentDashboard = async (req, res, next) => {
+  try {
+    const { childId } = req.query;
+    const tenantId = req.user.tenantId;
+
+    if (!childId) {
+      return next(
+        new ApiError(400, "childId is required"),
+      );
+    }
+
+    // Use today's date
+    const targetDate = new Date();
+    const start = new Date(targetDate);
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(targetDate);
+    end.setHours(23, 59, 59, 999);
+
+    // Fetch the child
+    const child = await Child.findOne({
+      _id: childId,
+      tenantId,
+      status: "active",
+    }).select("profile.firstName profile.lastName profile.avatar");
+
+    if (!child) {
+      return res.json({
+        success: true,
+        date: targetDate,
+        logs: [],
+      });
+    }
+
+    // Fetch logs for this child today
+    const logs = await ActivityLog.find({
+      tenantId,
+      childId: child._id,
+      // date: { $gte: start },
+    });
+    console.log("child herrrrrrrrrr >>>", child);  
+    console.log("logs herrrrrrrrrr >>>", logs);  
+    const log = logs[0]; // Assuming one log per day per child
+
+    const response = {
+      _id: log?._id || null,
+      childId: child._id,
+      childName: `${child.profile.firstName} ${child.profile.lastName}`,
+      childAvatar: child.profile.avatar || null,
+      hasLog: !!log,
+      ...(log && {
+        date: log.date,
+        meals: log.meals || [],
+        naps: log.naps || [],
+        diaperChanges: log.diaperChanges || [],
+        activities: log.activities || [],
+        mood: log.mood || {},
+        milestones: log.milestones || [],
+        supplies: log.supplies || {},
+        healthObservations: log.healthObservations || [],
+        photos: log.photos || [],
+        notes: log.notes || "",
+        recordedBy: log.recordedBy,
+        createdAt: log.createdAt,
+        updatedAt: log.updatedAt,
+      }),
+    };
+
+    res.json({
+      success: true,
+      date: start,
+      childId: childId,
+      logs: [response],
+    });
+  } catch (err) {
+    next(err);
+  }
+};

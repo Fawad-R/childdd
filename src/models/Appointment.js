@@ -4,7 +4,7 @@ const appointmentSchema = new mongoose.Schema({
   tenantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Tenant', required: true },
   type: {
     type: String,
-    enum: ['meeting', 'parent-meeting', 'staff-meeting', 'other'],
+    enum: ['meeting','tour','consultation', 'parent-meeting', 'staff-meeting', 'other'],
     required: true
   },
   childId: { type: mongoose.Schema.Types.ObjectId, ref: 'Child' },

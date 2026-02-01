@@ -108,18 +108,33 @@ exports.login = async (req, res, next) => {
   }
 };
 
+// auth.controller.js
 exports.logout = async (req, res, next) => {
   try {
+    // Check if req.user exists
+    if (!req.user || !req.user._id) {
+      return res.status(401).json({ success: false, message: "Unauthorized: User not found" });
+    }
+
     await authService.logout(req.user._id);
+
+    // Clear cookie
+    res.clearCookie("jwt", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "Strict",
+    });
 
     return res.json({
       success: true,
       message: "Logout successful",
     });
   } catch (error) {
-    return next(error);
+    console.error("Controller logout error:", error);
+    return res.status(500).json({ success: false, message: "Server error during logout" });
   }
 };
+
 
 exports.refreshToken = async (req, res, next) => {
   try {

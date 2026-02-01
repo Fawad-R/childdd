@@ -1,18 +1,23 @@
-// controllers/admin/staff.controller.js
-const mongoose = require('mongoose');
-const crypto = require('crypto');
-const ApiError = require('../../utils/ApiError');
-const bcrypt = require('bcryptjs');
+require("dotenv").config();
 
-const StaffProfile = require('../../models/Staff');
-const User = require('../../models/User');
-const Classroom = require('../../models/Classroom');
+// controllers/admin/staff.controller.js
+const mongoose = require("mongoose");
+const crypto = require("crypto");
+const ApiError = require("../../utils/ApiError");
+const StaffAttendance = require("../../models/StaffAttendance");
+
+const bcrypt = require("bcryptjs");
+
+const StaffProfile = require("../../models/Staff");
+const User = require("../../models/User");
+const Classroom = require("../../models/Classroom");
+const sendEmailService = require("../../services/send.email.service");
 
 // ---------------------------
 // Helpers
 // ---------------------------
 function generateTempPassword(length = 12) {
-  return crypto.randomBytes(length).toString('base64').slice(0, length);
+  return crypto.randomBytes(length).toString("base64").slice(0, length);
 }
 
 // ---------------------------
@@ -21,11 +26,16 @@ function generateTempPassword(length = 12) {
 exports.getAllStaff = async (req, res, next) => {
   try {
     if (!req.tenantId) {
-      return res.status(400).json({ success: false, message: 'Tenant context is missing' });
+      return res
+        .status(400)
+        .json({ success: false, message: "Tenant context is missing" });
     }
 
     const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
-    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 100);
+    const limit = Math.min(
+      Math.max(parseInt(req.query.limit, 10) || 10, 1),
+      100,
+    );
     const { status } = req.query;
 
     const query = { tenantId: req.tenantId };
@@ -35,13 +45,13 @@ exports.getAllStaff = async (req, res, next) => {
     // Fetch staff profiles + populate user & classroom
     const [staff, total] = await Promise.all([
       StaffProfile.find(query)
-        .populate('userId', 'email profile')
-        .populate('classroom', 'title')
+        .populate("userId", "email profile")
+        .populate("classroom", "title")
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
         .lean(),
-      StaffProfile.countDocuments(query)
+      StaffProfile.countDocuments(query),
     ]);
 
     res.json({
@@ -50,10 +60,9 @@ exports.getAllStaff = async (req, res, next) => {
         staff,
         totalPages: Math.ceil(total / limit),
         currentPage: page,
-        total
-      }
+        total,
+      },
     });
-
   } catch (err) {
     next(err);
   }
@@ -62,15 +71,46 @@ exports.getAllStaff = async (req, res, next) => {
 // ---------------------------
 // Get Staff By ID
 // ---------------------------
+
 exports.getStaffById = async (req, res, next) => {
   try {
-    const staff = await StaffProfile.findById(req.params.id)
-      .populate('userId', 'email profile')
-      .populate('classroom', 'title');
+    const staff = await StaffProfile.findOne({
+      _id: req.params.id,
+      tenantId: req.tenantId,
+    })
+      .populate("userId", "email profile")
+      .populate("classroom", "title");
+    // password
+    if (!staff) {
+      throw new ApiError(404, "Staff not found");
+    }
 
-    if (!staff) throw new ApiError(404, 'Staff not found');
+    // Normalize today
+    // Normalize today range
+    // const startOfDay = new Date();
+    // startOfDay.setHours(0, 0, 0, 0);
 
-    res.json({ success: true, data: staff });
+    // const endOfDay = new Date();
+    // endOfDay.setHours(23, 59, 59, 999);
+
+    // const attendance = await StaffAttendance.findOne({
+    //   tenantId: req.tenantId,
+    //   staffId: staff.userId._id,
+    //   date: {
+    //     $gte: startOfDay,
+    //     $lte: endOfDay,
+    //   },
+    // }).select("status clockIn clockOut totalHours notes");
+
+    // console.log("today >>>>>>>>>", attendance);
+
+    res.json({
+      success: true,
+      data: {
+        staff,
+        // attendance: attendance || null,
+      },
+    });
   } catch (err) {
     next(err);
   }
@@ -84,59 +124,81 @@ exports.createStaff = async (req, res, next) => {
   session.startTransaction();
 
   try {
-    console.log('>>>>>>>>>>>>>> req.body',req.body)
+    console.log(">>>>>>>>>>>>>> req.body", req.body);
     const { name, email, role, classroom } = req.body;
 
     if (!name || !email || !role) {
-      throw new ApiError(400, 'Name, email and role are required');
+      throw new ApiError(400, "Name, email and role are required");
     }
 
-    const [firstName, ...rest] = name.split(' ');
-    const lastName = rest.join(' ') || '';
+    const [firstName, ...rest] = name.split(" ");
+    const lastName = rest.join(" ") || "";
 
     const p = generateTempPassword(8);
-    console.log('p >>>>>>>>>>>',p)
-let password = await bcrypt.hash(p, 12);
+    console.log("p >>>>>>>>>>>", p);
+    let password = await bcrypt.hash(p, 12);
     // Create user
-    const user = await User.create([{
-      email,
-      role: 'staff',
-      profile: { firstName, lastName },
-      password, // hashed in pre-save hook
-      tenantId: req.tenantId,
-      createdBy: req.user._id
-    }], { session });
+    const user = await User.create(
+      [
+        {
+          email,
+          role: "staff",
+          profile: { firstName, lastName },
+          password, // hashed in pre-save hook
+          tenantId: req.tenantId,
+          createdBy: req.user._id,
+        },
+      ],
+      { session },
+    );
 
-    const staffProfile = await StaffProfile.create([{
-      userId: user[0]._id,
-      tenantId: req.tenantId,
-      role,
-      classroom: classroom || null
-    }], { session });
+    const staffProfile = await StaffProfile.create(
+      [
+        {
+          userId: user[0]._id,
+          tenantId: req.tenantId,
+          role,
+          classroom: classroom || null,
+        },
+      ],
+      { session },
+    );
 
     // Assign classroom
     if (classroom) {
       await Classroom.updateMany(
         { teacher: user[0]._id },
         { $unset: { teacher: "" } },
-        { session }
+        { session },
       );
 
-      await Classroom.findByIdAndUpdate(classroom, { teacher: user[0]._id }, { session });
+      await Classroom.findByIdAndUpdate(
+        classroom,
+        { teacher: user[0]._id },
+        { session },
+      );
     }
 
     await session.commitTransaction();
     session.endSession();
 
-    res.status(201).json({
-      success: true,
-      message: 'Staff created successfully',
-      data: staffProfile[0],
-      password
+    await sendEmailService.sendTempPasswordEmail({
+      name,
+      email,
+      tempPassword: p,
+      role: "staff",
     });
 
+    res.status(201).json({
+      success: true,
+      message: "Staff created successfully",
+      data: staffProfile[0],
+      password,
+    });
   } catch (err) {
-    try { await session.abortTransaction(); } catch (e) {}
+    try {
+      await session.abortTransaction();
+    } catch (e) {}
     session.endSession();
     next(err);
   }
@@ -153,7 +215,7 @@ exports.updateStaff = async (req, res, next) => {
     const { role, classroom, firstName, lastName } = req.body;
 
     const staff = await StaffProfile.findById(req.params.id).session(session);
-    if (!staff) throw new ApiError(404, 'Staff not found');
+    if (!staff) throw new ApiError(404, "Staff not found");
 
     // Update StaffProfile
     if (role) staff.role = role;
@@ -161,11 +223,19 @@ exports.updateStaff = async (req, res, next) => {
     // Update classroom
     if (classroom !== undefined) {
       if (staff.classroom) {
-        await Classroom.findByIdAndUpdate(staff.classroom, { teacher: null }, { session });
+        await Classroom.findByIdAndUpdate(
+          staff.classroom,
+          { teacher: null },
+          { session },
+        );
       }
 
       if (classroom) {
-        await Classroom.findByIdAndUpdate(classroom, { teacher: staff.userId }, { session });
+        await Classroom.findByIdAndUpdate(
+          classroom,
+          { teacher: staff.userId },
+          { session },
+        );
         staff.classroom = classroom;
       } else {
         staff.classroom = null;
@@ -182,9 +252,11 @@ exports.updateStaff = async (req, res, next) => {
     await session.commitTransaction();
     session.endSession();
 
-    res.json({ success: true, message: 'Staff updated successfully' });
+    res.json({ success: true, message: "Staff updated successfully" });
   } catch (err) {
-    try { await session.abortTransaction(); } catch (e) {}
+    try {
+      await session.abortTransaction();
+    } catch (e) {}
     session.endSession();
     next(err);
   }
@@ -199,10 +271,14 @@ exports.deleteStaff = async (req, res, next) => {
 
   try {
     const staff = await StaffProfile.findById(req.params.id).session(session);
-    if (!staff) throw new ApiError(404, 'Staff not found');
+    if (!staff) throw new ApiError(404, "Staff not found");
 
     if (staff.classroom) {
-      await Classroom.findByIdAndUpdate(staff.classroom, { teacher: null }, { session });
+      await Classroom.findByIdAndUpdate(
+        staff.classroom,
+        { teacher: null },
+        { session },
+      );
     }
 
     await StaffProfile.deleteOne({ _id: staff._id }, { session });
@@ -211,11 +287,62 @@ exports.deleteStaff = async (req, res, next) => {
     await session.commitTransaction();
     session.endSession();
 
-    res.json({ success: true, message: 'Staff deleted successfully' });
-
+    res.json({ success: true, message: "Staff deleted successfully" });
   } catch (err) {
-    try { await session.abortTransaction(); } catch (e) {}
+    try {
+      await session.abortTransaction();
+    } catch (e) {}
     session.endSession();
+    next(err);
+  }
+};
+
+exports.markStaffAttendance = async (req, res, next) => {
+  try {
+    const { staffId, date, status, notes } = req.body;
+
+    if (!staffId || !date || !status) {
+      throw new ApiError(400, "staffId, date, and status are required");
+    }
+
+    if (!["present", "absent"].includes(status)) {
+      throw new ApiError(400, "Invalid attendance status");
+    }
+
+    // verify staff exists
+    const staff = await StaffProfile.findOne({
+      _id: staffId,
+      tenantId: req.tenantId,
+    });
+
+    if (!staff) {
+      throw new ApiError(404, "Staff not found");
+    }
+
+    const attendance = await StaffAttendance.findOneAndUpdate(
+      {
+        tenantId: req.tenantId,
+        staffId,
+        date: new Date(date),
+      },
+      {
+        status,
+        notes,
+        markedBy: req.user._id, // admin
+      },
+      {
+        upsert: true,
+        new: true,
+        runValidators: true,
+      },
+    );
+
+    res.json({
+      success: true,
+      message: `Staff marked ${status}`,
+      data: attendance,
+    });
+  } catch (err) {
     next(err);
   }
 };

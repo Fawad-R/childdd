@@ -1,5 +1,8 @@
 // / ============================================================================
 // 8. STAFF ATTENDANCE/TIME TRACKING MODEL
+
+const { default: mongoose } = require("mongoose");
+
 // ============================================================================
 const staffAttendanceSchema = new mongoose.Schema({
   tenantId: {

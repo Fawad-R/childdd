@@ -39,6 +39,7 @@ const userSchema = new mongoose.Schema({
     firstName: { type: String },
     lastName: { type: String },
     // fullName: { type: String },
+    uploadedFile:String,
     phone: String,
     avatar: String,
     address: {
@@ -53,7 +54,7 @@ const userSchema = new mongoose.Schema({
   // Account Status
   status: {
     type: String,
-    enum: ['pending', 'active', 'inactive', 'suspended'],
+    enum: ['pending', 'active', 'inactive', 'suspended','Active'],
     default: 'pending'
   },
   

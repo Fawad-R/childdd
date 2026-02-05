@@ -1,6 +1,7 @@
 // controllers/admin/user.controller.js
 
 const User = require('../../models/User');
+const Tenant = require('../../models/Tenant');
 const bcrypt = require('bcryptjs');
 const sendEmailService = require("../../services/send.email.service");
 const crypto = require("crypto");
@@ -43,7 +44,11 @@ exports.createUser = async (req, res, next) => {
       approvalStatus: role === 'admin' ? 'pending' : 'approved'
     });
 if(user.role=='parent'){
-
+await Tenant.updateOne(
+  { _id: req.tenantId },
+  { $inc: { "currentCounts.staff": 1 } },
+  // { session }
+);
   await sendEmailService.sendTempPasswordEmail({
        name:user.name,
        email:user.email,

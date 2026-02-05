@@ -17,9 +17,11 @@ const uploadRoutes = require('./upload.routes');
 const paymentRoutes = require('./payment.routes');
 const invoiceRoutes = require('./parent/invoice.routes');
 const profileRoutes = require('./profile.routes');
+const { auditLogger } = require('../middlewares/auditLogger');
 
 // Public routes
 router.use('/auth', authRoutes);
+// router.use(auditLogger);
 
 // Protected routes
 router.use('/superadmin', superadminRoutes);

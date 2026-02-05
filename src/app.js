@@ -12,6 +12,7 @@ const ApiError = require('./utils/ApiError');
 const webhookController = require('./controllers/webhook.controller');
 const { asyncHandler } = require('./middlewares/asyncHandler');
 const cookieParser = require('cookie-parser');
+const { auditLogger } = require('./middlewares/auditLogger');
 
 
 const app = express();
@@ -71,6 +72,7 @@ app.get('/health', (req, res) => {
   });
 });
 
+// app.use('/api', auditLogger);
 // API routes
 app.use('/api/v1', routes);
 

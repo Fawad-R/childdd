@@ -45,33 +45,33 @@ const tenantSchema = new mongoose.Schema(
       currentPeriodEnd: Date,
       cancelAtPeriodEnd: Boolean,
       trialEnd: Date,
-        lastPaymentDate: Date,
-  lastPaymentAmount: Number
+      lastPaymentDate: Date,
+      lastPaymentAmount: Number,
     },
-// New top-level fields:
-revenueStats: {
-  totalRevenue: {
-    type: Number,
-    default: 0
-  },
-  lastPaymentDate: Date,
-  paymentCount: {
-    type: Number,
-    default: 0
-  }
-},
+    // New top-level fields:
+    revenueStats: {
+      totalRevenue: {
+        type: Number,
+        default: 0,
+      },
+      lastPaymentDate: Date,
+      paymentCount: {
+        type: Number,
+        default: 0,
+      },
+    },
 
-platformPaymentStats: {
-  totalPaid: {
-    type: Number,
-    default: 0
-  },
-  lastPaymentDate: Date,
-  paymentCount: {
-    type: Number,
-    default: 0
-  }
-},
+    platformPaymentStats: {
+      totalPaid: {
+        type: Number,
+        default: 0,
+      },
+      lastPaymentDate: Date,
+      paymentCount: {
+        type: Number,
+        default: 0,
+      },
+    },
     // Location
     location: {
       address: String,
@@ -177,11 +177,24 @@ platformPaymentStats: {
     ],
 
     // Settings & Limits
+    // settings: {
+    //   maxStorage: { type: Number, default: 1024 }, // MB
+    //   allowedFileTypes: [String],
+    //   timezone: { type: String, default: "UTC" },
+    // },
+    // Add to Tenant schema
     settings: {
+      encryption: { type: Boolean, default: true },
+      accessControl: { type: Boolean, default: true },
+      automaticBackup: { type: Boolean, default: false },
+      parentalConsentRequired: { type: Boolean, default: true },
+      dataMinimization: { type: Boolean, default: true },
       maxStorage: { type: Number, default: 1024 }, // MB
       allowedFileTypes: [String],
       timezone: { type: String, default: "UTC" },
     },
+    // privacyPolicyUrl: String.fromCharCode,
+    privacyPolicyUrl: { type: String },
 
     // Branding
     branding: {

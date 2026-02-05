@@ -28,7 +28,7 @@ const platformSettingsSchema = new mongoose.Schema({
   paymentSettings: {
     billingCycle: { type: String, enum: ['monthly', 'yearly'], default: 'monthly' },
     gracePeriodDays: { type: Number, default: 7 },
-    acceptedPaymentMethods: [{ type: String, enum: ['Credit/Debit Card','Bank Transfer','PayPal'] }]
+    acceptedPaymentMethods: [{ type: String, enum: ['Credit/Debit Card','Bank Transfer','PayPal','Stripe'] }]
   }
 }, { timestamps: true });
 

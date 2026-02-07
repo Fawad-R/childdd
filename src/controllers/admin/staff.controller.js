@@ -187,12 +187,14 @@ await Tenant.updateOne(
     await session.commitTransaction();
     session.endSession();
 
-    // await sendEmailService.sendTempPasswordEmail({
-    //   name,
-    //   email,
-    //   tempPassword: p,
-    //   role: "staff",
-    // });
+    await sendEmailService.sendTempPasswordEmail({
+      // name,
+       name: `${user.profile.firstName} ${user.profile.lastName}`,
+
+      email,
+      tempPassword: p,
+      role: "staff",
+    });
 
     res.status(201).json({
       success: true,

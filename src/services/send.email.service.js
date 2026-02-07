@@ -1,4 +1,6 @@
 const nodemailer = require("nodemailer");
+const dotenv = require('dotenv');
+dotenv.config();
 
 class EmailService {
   constructor() {
@@ -11,6 +13,12 @@ class EmailService {
         pass: process.env.SMTP_PASS,
       },
     });
+    console.log({
+  SMTP_HOST: process.env.SMTP_HOST,
+  SMTP_PORT: process.env.SMTP_PORT,
+  SMTP_USER: process.env.SMTP_USER,
+});
+
   }
 
   async sendMail({ to, subject, html }) {

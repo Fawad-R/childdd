@@ -51,7 +51,9 @@ await Tenant.updateOne(
   // { session }
 );
   await sendEmailService.sendTempPasswordEmail({
-       name:user.name,
+      //  name:user.name,
+       name: `${user.profile.firstName} ${user.profile.lastName}`,
+
        email:user.email,
        tempPassword: p,
        role: "parent",

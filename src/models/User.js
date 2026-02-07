@@ -48,7 +48,13 @@ const userSchema = new mongoose.Schema({
       state: String,
       zipCode: String,
       country: String
-    }
+    },
+    designation: {
+    type: String,
+  },
+  emergencyContact: {
+    type: Number,
+  },
   },
   
   // Account Status

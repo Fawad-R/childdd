@@ -153,19 +153,73 @@ const tenantSchema = new mongoose.Schema(
     },
 
     // Billing Settings
-    billing: {
-      billingCycle: {
-        type: String,
-        enum: ["monthly", "yearly"],
-        default: "monthly",
-      },
-      nextBillingDate: Date,
-      lastBillingDate: Date,
-      paymentMethod: String,
-      // Stripe customer ID for payment processing
-      stripeCustomerId: String,
-      stripeSubscriptionId: String,
+    // billing: {
+    //   billingCycle: {
+    //     type: String,
+    //     enum: ["monthly", "yearly"],
+    //     default: "monthly",
+    //   },
+    //   nextBillingDate: Date,
+    //   lastBillingDate: Date,
+    //   paymentMethod: String,
+    //   // Stripe customer ID for payment processing
+    //   stripeCustomerId: String,
+    //   stripeSubscriptionId: String,
+    // },
+      
+  billing: {
+    billingCycle: {
+      type: String,
+      enum: ['monthly', 'yearly'],
+      default: 'monthly',
     },
+    nextBillingDate: Date,
+    lastBillingDate: Date,
+    paymentMethod: {
+      type: String,
+      enum: ['stripe', 'manual'],
+      default: 'stripe'
+    },
+    stripeCustomerId: String,
+    stripeSubscriptionId: String,
+    // New fields for manual billing
+    preferredPaymentMethod: {
+      type: String,
+      enum: ['Credit/Debit Card', 'Bank Transfer', 'PayPal', 'Stripe'],
+    },
+    autoGenerateInvoice: { type: Boolean, default: true },
+  },
+
+  // Revenue tracking (only paid invoices)
+  revenueStats: {
+    totalRevenue: {
+      type: Number,
+      default: 0,
+    },
+    lastPaymentDate: Date,
+    paymentCount: {
+      type: Number,
+      default: 0,
+    },
+  },
+
+  // Platform subscription payments (separate from revenue)
+  platformPaymentStats: {
+    totalPaid: {
+      type: Number,
+      default: 0,
+    },
+    lastPaymentDate: Date,
+    paymentCount: {
+      type: Number,
+      default: 0,
+    },
+    // Track pending amount
+    pendingAmount: {
+      type: Number,
+      default: 0,
+    }
+  },
 
     // Features enabled for this tenant
     features: [

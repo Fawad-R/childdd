@@ -31,6 +31,7 @@ exports.createUser = async (req, res, next) => {
       return res.status(409).json({ message: 'Email already exists' });
     }
     const p = generateTempPassword(8);
+    console.log('p >>>>>>>>>>>',p)
 
     const hashedPassword = await bcrypt.hash(password || p, 10);
 

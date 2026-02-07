@@ -1,10 +1,6 @@
-// ============================================================================
-// 3. TENANT BILLING MODEL - SuperAdmin bills Tenants (not parents)
-// This is different from parent invoices
-
+// models/TenantBilling.js
 const { default: mongoose } = require("mongoose");
 
-// ============================================================================
 const tenantBillingSchema = new mongoose.Schema({
   // Which tenant is being billed
   tenantId: {
@@ -88,6 +84,18 @@ const tenantBillingSchema = new mongoose.Schema({
   }
 }, {
   timestamps: true
+});
+
+// Auto-generate invoice number before validation
+tenantBillingSchema.pre('validate', async function (next) {
+  if (!this.invoiceNumber) {
+    const count = await mongoose.model('TenantBilling').countDocuments();
+    const year = this.billingPeriod.year;
+    const month = String(this.billingPeriod.month).padStart(2, '0');
+    
+    this.invoiceNumber = `TB-${year}${month}-${String(count + 1).padStart(5, '0')}`;
+  }
+  next();
 });
 
 // Indexes

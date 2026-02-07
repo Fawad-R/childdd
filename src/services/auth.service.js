@@ -1,96 +1,95 @@
 // ============================================================================
-// AUTH SERVICE
+// AUTH SERVICE (Updated with Remember Me)
 // ============================================================================
 
-// services/auth.service.js
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
-const  User  = require('../models/User');
+const User = require('../models/User');
 const emailService = require('./email.service');
-  const Tenant = require("../models/Tenant");
+const Tenant = require("../models/Tenant");
 
 class AuthService {
 
-async register(userData) {
-  const { email, password, role, profile } = userData;
+  async register(userData) {
+    const { email, password, role, profile } = userData;
 
-  // 1. Check if user exists
-  const existingUser = await User.findOne({ email });
-  if (existingUser) {
-    throw new Error("Email already registered");
-  }
+    // 1. Check if user exists
+    const existingUser = await User.findOne({ email });
+    if (existingUser) {
+      throw new Error("Email already registered");
+    }
 
-  // 2. Hash password
-  const hashedPassword = await bcrypt.hash(password, 12);
+    // 2. Hash password
+    const hashedPassword = await bcrypt.hash(password, 12);
 
-  // 3. Generate verification token
-  const verificationToken = crypto.randomBytes(32).toString("hex");
+    // 3. Generate verification token
+    const verificationToken = crypto.randomBytes(32).toString("hex");
 
-  let tenant = null;
+    let tenant = null;
 
-  // 4. AUTO-CREATE TENANT FOR ADMIN
-  if (role === "admin") {
-    tenant = await Tenant.create({
-      name: `${profile?.firstName || "New"} Daycare`,
-      subdomain: email.split("@")[0] + "-" + Date.now(),
-      contact: {
-        email,
-        phone: profile?.phone || "0000000000",
-      },
-      capacity: {
-        expectedStaff: 0,
-        expectedChildren: 0,
-        expectedAdmins: 1,
-      },
-      status: "inactive",
-      approvalStatus: "pending",
+    // 4. AUTO-CREATE TENANT FOR ADMIN
+    if (role === "admin") {
+      tenant = await Tenant.create({
+        name: `${profile?.firstName || "New"} Daycare`,
+        subdomain: email.split("@")[0] + "-" + Date.now(),
+        contact: {
+          email,
+          phone: profile?.phone || "0000000000",
+        },
+        capacity: {
+          expectedStaff: 0,
+          expectedChildren: 0,
+          expectedAdmins: 1,
+        },
+        status: "inactive",
+        approvalStatus: "pending",
+      });
+    }
+
+    // 5. Create user
+    const user = await User.create({
+      email,
+      password: hashedPassword,
+      role,
+      profile,
+      tenantId: tenant?._id || null,
+      verificationToken,
+      status: role === "admin" ? "pending" : "active",
     });
+
+    // 6. Link tenant owner
+    if (tenant) {
+      tenant.owner = user._id;
+      tenant.currentCounts.admins = 1;
+      await tenant.save();
+    }
+
+    // 7. Tokens (default to no remember me on registration)
+    const accessToken = this.generateAccessToken(user._id, role, false);
+    const refreshToken = this.generateRefreshToken(user._id, false);
+
+    user.refreshToken = refreshToken;
+    await user.save();
+
+    return {
+      user: {
+        id: user._id,
+        email: user.email,
+        role: user.role,
+        tenantId: user.tenantId,
+        profile: user.profile,
+      },
+      accessToken,
+      refreshToken,
+    };
   }
-
-  // 5. Create user
-  const user = await User.create({
-    email,
-    password: hashedPassword,
-    role,
-    profile,
-    tenantId: tenant?._id || null,
-    verificationToken,
-    status: role === "admin" ? "pending" : "active",
-  });
-
-  // 6. Link tenant owner
-  if (tenant) {
-    tenant.owner = user._id;
-    tenant.currentCounts.admins = 1;
-    await tenant.save();
-  }
-
-  // 7. Tokens
-  const accessToken = this.generateAccessToken(user._id, role);
-  const refreshToken = this.generateRefreshToken(user._id);
-
-  user.refreshToken = refreshToken;
-  await user.save();
-
-  return {
-    user: {
-      id: user._id,
-      email: user.email,
-      role: user.role,
-      tenantId: user.tenantId,
-      profile: user.profile,
-    },
-    accessToken,
-    refreshToken,
-  };
-}
 
   
-  async login(email, password) {
+  async login(email, password, rememberMe = false) {
     // Find user with password
     const user = await User.findOne({ email }).select('+password');
-    console.log('>>>>>>>>>>>>>>>> user',user)
+    console.log('>>>>>>>>>>>>>>>> user', user);
     
     if (!user) {
       throw new Error('Invalid credentials');
@@ -103,20 +102,20 @@ async register(userData) {
     
     // Verify password
     const isPasswordValid = await bcrypt.compare(password, user.password);
-    console.log('>>>>>>>>>>>>>>>> isPasswordValid',isPasswordValid)
+    console.log('>>>>>>>>>>>>>>>> isPasswordValid', isPasswordValid);
 
     if (!isPasswordValid) {
       throw new Error('Invalid credentials');
     }
     
-    // Generate tokens
-    const accessToken = this.generateAccessToken(user._id, user.role);
-    const refreshToken = this.generateRefreshToken(user._id);
+    // Generate tokens with appropriate expiration based on rememberMe
+    const accessToken = this.generateAccessToken(user._id, user.role, rememberMe);
+    const refreshToken = this.generateRefreshToken(user._id, rememberMe);
     
     // Update user
     user.refreshToken = refreshToken;
     user.lastLogin = new Date();
-    console.log('>>>>>>>>>>>>>>>> before save user',user)
+    console.log('>>>>>>>>>>>>>>>> before save user', user);
     await user.save();
     
     return {
@@ -128,25 +127,25 @@ async register(userData) {
         tenantId: user.tenantId
       },
       accessToken,
-      refreshToken
+      refreshToken,
+      rememberMe // Return this so frontend knows the session duration
     };
   }
   
-// auth.service.js
-async  logout(userId, res) {
-  try {
-    if (!userId) throw new Error("User ID is required for logout");
+  async logout(userId, res) {
+    try {
+      if (!userId) throw new Error("User ID is required for logout");
 
-    // Clear refresh token in DB
-    const user = await User.findByIdAndUpdate(userId, { refreshToken: null });
-    console.log("User after logout:", user);
+      // Clear refresh token in DB
+      const user = await User.findByIdAndUpdate(userId, { refreshToken: null });
+      console.log("User after logout:", user);
 
-    return user;
-  } catch (err) {
-    console.error("Logout error:", err);
-    throw err;
+      return user;
+    } catch (err) {
+      console.error("Logout error:", err);
+      throw err;
+    }
   }
-}
 
   async refreshToken(refreshToken) {
     try {
@@ -157,8 +156,11 @@ async  logout(userId, res) {
         throw new Error('Invalid refresh token');
       }
       
-      const newAccessToken = this.generateAccessToken(user._id, user.role);
-      const newRefreshToken = this.generateRefreshToken(user._id);
+      // Check if the original token had rememberMe
+      const rememberMe = decoded.rememberMe || false;
+      
+      const newAccessToken = this.generateAccessToken(user._id, user.role, rememberMe);
+      const newRefreshToken = this.generateRefreshToken(user._id, rememberMe);
       
       user.refreshToken = newRefreshToken;
       await user.save();
@@ -220,14 +222,7 @@ async  logout(userId, res) {
   }
   
   async updateProfile(userId, updates) {
-    // const allowedUpdates = ['profile', 'preferences'];
     const filteredUpdates = {};
-    
-    // Object.keys(updates).forEach(key => {
-    //   if (allowedUpdates.includes(key)) {
-    //     filteredUpdates[key] = updates[key];
-    //   }
-    // });
     
     const user = await User.findByIdAndUpdate(
       userId,
@@ -238,19 +233,38 @@ async  logout(userId, res) {
     return user;
   }
   
-  generateAccessToken(userId, role) {
+  /**
+   * Generate access token with variable expiration
+   * @param {string} userId - User ID
+   * @param {string} role - User role
+   * @param {boolean} rememberMe - Whether user selected "Remember Me"
+   * @returns {string} JWT token
+   */
+  generateAccessToken(userId, role, rememberMe = false) {
+    // If rememberMe: 7 days, else: 15 minutes
+    const expiresIn = rememberMe ? '7d' : (process.env.JWT_EXPIRES_IN || '15m');
+    
     return jwt.sign(
-      { userId, role },
+      { userId, role, rememberMe },
       process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN || '15m' }
+      { expiresIn }
     );
   }
   
-  generateRefreshToken(userId) {
+  /**
+   * Generate refresh token with variable expiration
+   * @param {string} userId - User ID
+   * @param {boolean} rememberMe - Whether user selected "Remember Me"
+   * @returns {string} JWT token
+   */
+  generateRefreshToken(userId, rememberMe = false) {
+    // If rememberMe: 30 days, else: 7 days
+    const expiresIn = rememberMe ? '30d' : '7d';
+    
     return jwt.sign(
-      { userId },
+      { userId, rememberMe },
       process.env.JWT_REFRESH_SECRET,
-      { expiresIn: '7d' }
+      { expiresIn }
     );
   }
 }

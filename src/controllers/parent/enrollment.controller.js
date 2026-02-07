@@ -119,8 +119,16 @@ exports.updateEnrollmentSection = async (req, res, next) => {
       addressInfo: 'addressInfo',
       healthInfo: 'healthInfo',
       agreements: 'agreements',
-      signature: 'signature'
+      // signature: 'signature'
     };
+
+if (section === "signature") {
+  return res.status(400).json({
+    success: false,
+    message: "Signature must be saved using signature API"
+  });
+}
+
 
     if (sectionMapping[section]) {
       updatePath[sectionMapping[section]] = data;

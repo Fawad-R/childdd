@@ -1,6 +1,8 @@
 // controllers/superadmin/tenant.controller.js
 
 const Tenant = require('../../models/Tenant');
+const OnboardingService = require('../../services/onboarding.service');
+const TenantNotificationService = require('../../services/tenant.notification.service');
 const ApiError = require('../../utils/ApiError');
 
 // ===============================
@@ -88,7 +90,14 @@ exports.createTenant = async (req, res, next) => {
       status: 'inactive', // becomes active after approval
       approvalStatus: 'pending'
     });
-
+     
+    // 🎯 AUTO-INITIALIZE ONBOARDING
+    await OnboardingService.initializeOnboarding(tenant._id);
+    await TenantNotificationService.notifyTenantOnboarded(
+      tenant._id,
+      tenant.name
+    );
+    
     res.status(201).json({
       success: true,
       message: 'Tenant created successfully',

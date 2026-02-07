@@ -51,13 +51,13 @@ class TenantBillingController {
     if (!tenantId) {
       throw new ApiError(400, 'User not associated with a tenant');
     }
-
+    console.log('tenantId',tenantId)
     const billings = await TenantBilling.find({ tenantId })
-      .sort({ 'billingPeriod.year': -1, 'billingPeriod.month': -1 })
-      .limit(parseInt(limit))
-      .skip((parseInt(page) - 1) * parseInt(limit))
+      // .sort({ 'billingPeriod.year': -1, 'billingPeriod.month': -1 })
+      // .limit(parseInt(limit))
+      // .skip((parseInt(page) - 1) * parseInt(limit))
       .populate('tenantId');
-
+    console.log('billings',billings)
     const total = await TenantBilling.countDocuments({ tenantId });
 
     successResponse(res, {

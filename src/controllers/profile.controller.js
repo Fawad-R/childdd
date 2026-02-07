@@ -198,7 +198,7 @@ exports.getMyProfile = async (req, res, next) => {
 exports.updateMyProfile = async (req, res, next) => {
   try {
     const { profile } = req.body;
-
+    console.log(req.body)
     if (!profile) {
       return res.status(400).json({ 
         success: false,

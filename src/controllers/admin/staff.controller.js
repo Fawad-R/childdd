@@ -10,6 +10,7 @@ const bcrypt = require("bcryptjs");
 
 const StaffProfile = require("../../models/Staff");
 const User = require("../../models/User");
+const Tenant = require("../../models/Tenant");
 const Classroom = require("../../models/Classroom");
 const sendEmailService = require("../../services/send.email.service");
 
@@ -178,16 +179,20 @@ exports.createStaff = async (req, res, next) => {
         { session },
       );
     }
-
+await Tenant.updateOne(
+  { _id: req.tenantId },
+  { $inc: { "currentCounts.staff": 1 } },
+  { session }
+);
     await session.commitTransaction();
     session.endSession();
 
-    await sendEmailService.sendTempPasswordEmail({
-      name,
-      email,
-      tempPassword: p,
-      role: "staff",
-    });
+    // await sendEmailService.sendTempPasswordEmail({
+    //   name,
+    //   email,
+    //   tempPassword: p,
+    //   role: "staff",
+    // });
 
     res.status(201).json({
       success: true,
@@ -283,7 +288,11 @@ exports.deleteStaff = async (req, res, next) => {
 
     await StaffProfile.deleteOne({ _id: staff._id }, { session });
     await User.deleteOne({ _id: staff.userId }, { session });
-
+    await Tenant.updateOne(
+  { _id: req.tenantId },
+  { $inc: { "currentCounts.staff": -1 } },
+  { session }
+);
     await session.commitTransaction();
     session.endSession();
 

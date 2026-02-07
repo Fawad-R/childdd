@@ -1,22 +1,25 @@
+// ============================================================================
+// AUTHENTICATION MIDDLEWARE (Updated)
+// ============================================================================
+
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 
 exports.authenticate = async (req, res, next) => {
   try {
-        const refreshToken = req.headers['x-refresh-token'] || req.cookies?.refreshToken;
-      console.log('Refresh Token:', refreshToken);
+    const refreshToken = req.headers['x-refresh-token'] || req.cookies?.refreshToken;
     const accessToken = req.headers.authorization?.split(' ')[1];
     
-    // if (!accessToken) {
-    //   return res.status(401).json({ 
-    //     success: false, 
-    //     message: 'Authentication required' 
-    //   });
-    // }
+    if (!accessToken) {
+      return res.status(401).json({ 
+        success: false, 
+        message: 'Authentication required',
+        requiresLogin: true
+      });
+    }
 
     try {
       // Try to verify access token
-      // JWT_ACCESS_SECRET
       const decoded = jwt.verify(accessToken, process.env.JWT_SECRET);
       
       const user = await User.findById(decoded.userId).select('-password');
@@ -24,20 +27,19 @@ exports.authenticate = async (req, res, next) => {
       if (!user || !user.isActive) {
         return res.status(401).json({ 
           success: false, 
-          message: 'User not found or inactive' 
+          message: 'User not found or inactive',
+          requiresLogin: true
         });
       }
 
       req.user = user;
-      req.userRole = decoded.role; // ← Add role to request if needed
+      req.userRole = decoded.role;
       next();
       
     } catch (accessError) {
       // Access token expired or invalid
       if (accessError.name === 'TokenExpiredError') {
         // Try to refresh using refresh token
-        const refreshToken = req.headers['x-refresh-token'] || req.cookies?.refreshToken;
-        
         if (!refreshToken) {
           return res.status(401).json({ 
             success: false, 
@@ -69,18 +71,23 @@ exports.authenticate = async (req, res, next) => {
             });
           }
 
-          // Generate new access token with role
+          // Check if the original token had rememberMe
+          const rememberMe = refreshDecoded.rememberMe || false;
+          
+          // Generate new access token with appropriate expiration
+          const expiresIn = rememberMe ? '7d' : (process.env.JWT_EXPIRES_IN || '15m');
+          
           const newAccessToken = jwt.sign(
-            { userId: user._id, role: user.role }, // ← Include role
+            { userId: user._id, role: user.role, rememberMe },
             process.env.JWT_SECRET,
-            { expiresIn: process.env.JWT_EXPIRES_IN || '15m' }
+            { expiresIn }
           );
 
           // Send new access token in response header
           res.setHeader('X-New-Access-Token', newAccessToken);
           
           req.user = user;
-          req.userRole = user.role; // ← Add role to request
+          req.userRole = user.role;
           req.tokenRefreshed = true;
           next();
           
@@ -95,7 +102,8 @@ exports.authenticate = async (req, res, next) => {
         // Invalid token format
         return res.status(401).json({ 
           success: false, 
-          message: 'Invalid token' 
+          message: 'Invalid token',
+          requiresLogin: true
         });
       }
     }

@@ -1,4 +1,3 @@
-// controllers/superadmin/platform.controller.js
 const PlatformSettings = require('../../models/PlatformSettings');
 const ApiError = require('../../utils/ApiError');
 
@@ -46,17 +45,93 @@ exports.updateBasePricing = async (req, res, next) => {
 exports.addCustomPricing = async (req, res, next) => {
   try {
     const { name, pricePerStaff, pricePerChild, pricePerAdmin, applicableTo } = req.body;
-    console.log(req.body,'req.body ehe')
+    
     const settings = await PlatformSettings.findOne();
-    console.log(settings,'settings ehe')
     if (!settings) return next(new ApiError(404, 'Platform settings not found'));
 
-    settings.customPricingOptions.push({ name, pricePerStaff, pricePerChild, pricePerAdmin, applicableTo });
+    settings.customPricingOptions.push({ 
+      name, 
+      pricePerStaff, 
+      pricePerChild, 
+      pricePerAdmin, 
+      applicableTo 
+    });
     await settings.save();
 
-    res.status(201).json({ success: true, message: 'Custom pricing added', data: settings });
+    res.status(201).json({ 
+      success: true, 
+      message: 'Custom pricing added', 
+      data: settings 
+    });
   } catch (err) {
-    console.log('errrrr',err)
+    next(err);
+  }
+};
+
+// ==============================
+// UPDATE CUSTOM PRICING OPTION
+// ==============================
+exports.updateCustomPricing = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { name, pricePerStaff, pricePerChild, pricePerAdmin, applicableTo } = req.body;
+
+    const settings = await PlatformSettings.findOne();
+    if (!settings) return next(new ApiError(404, 'Platform settings not found'));
+
+    const customPriceIndex = settings.customPricingOptions.findIndex(
+      option => option._id.toString() === id
+    );
+
+    if (customPriceIndex === -1) {
+      return next(new ApiError(404, 'Custom pricing option not found'));
+    }
+
+    if (name !== undefined) settings.customPricingOptions[customPriceIndex].name = name;
+    if (pricePerStaff !== undefined) settings.customPricingOptions[customPriceIndex].pricePerStaff = pricePerStaff;
+    if (pricePerChild !== undefined) settings.customPricingOptions[customPriceIndex].pricePerChild = pricePerChild;
+    if (pricePerAdmin !== undefined) settings.customPricingOptions[customPriceIndex].pricePerAdmin = pricePerAdmin;
+    if (applicableTo !== undefined) settings.customPricingOptions[customPriceIndex].applicableTo = applicableTo;
+
+    await settings.save();
+
+    res.json({ 
+      success: true, 
+      message: 'Custom pricing updated', 
+      data: settings 
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// ==============================
+// DELETE CUSTOM PRICING OPTION
+// ==============================
+exports.deleteCustomPricing = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+
+    const settings = await PlatformSettings.findOne();
+    if (!settings) return next(new ApiError(404, 'Platform settings not found'));
+
+    const initialLength = settings.customPricingOptions.length;
+    settings.customPricingOptions = settings.customPricingOptions.filter(
+      option => option._id.toString() !== id
+    );
+
+    if (settings.customPricingOptions.length === initialLength) {
+      return next(new ApiError(404, 'Custom pricing option not found'));
+    }
+
+    await settings.save();
+
+    res.json({ 
+      success: true, 
+      message: 'Custom pricing deleted', 
+      data: settings 
+    });
+  } catch (err) {
     next(err);
   }
 };
@@ -74,7 +149,11 @@ exports.updateSubscriptionTiers = async (req, res, next) => {
     settings.subscriptionTiers = subscriptionTiers;
     await settings.save();
 
-    res.json({ success: true, message: 'Subscription tiers updated', data: settings });
+    res.json({ 
+      success: true, 
+      message: 'Subscription tiers updated', 
+      data: settings 
+    });
   } catch (err) {
     next(err);
   }
@@ -96,7 +175,11 @@ exports.updatePaymentSettings = async (req, res, next) => {
 
     await settings.save();
 
-    res.json({ success: true, message: 'Payment settings updated', data: settings });
+    res.json({ 
+      success: true, 
+      message: 'Payment settings updated', 
+      data: settings 
+    });
   } catch (err) {
     next(err);
   }

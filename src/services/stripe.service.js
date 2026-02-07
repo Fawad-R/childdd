@@ -638,6 +638,7 @@ async createTenantPaymentIntent(billingId, paymentMethodId) {
   console.log('Tenant found:', tenant);
   // Get admin user for this tenant
   const admin = await User.findOne({tenantId:tenant,role:'admin'});
+  console.log('admin found:', admin);
 
   if (!admin) {
     throw new ApiError(404, 'Admin user not found');
@@ -785,9 +786,12 @@ async handleSuccessfulTenantPayment(paymentIntent) {
     console.log('Payment already processed:', paymentIntent.id);
     return existing;
   }
-
+  console.log('billingId',billingId)
   // 2. Update TenantBilling
   const billing = await TenantBilling.findById(billingId);
+  console.log('billingId billing',billing)
+
+  // const billing = await TenantBilling.find(tenantId);
   if (billing && billing.status !== 'paid') {
     billing.status = 'paid';
     billing.paidAt = new Date();

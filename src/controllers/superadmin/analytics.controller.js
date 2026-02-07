@@ -1,3 +1,11 @@
+// controllers/admin/analytics.controller.js
+const Tenant = require('../../models/Tenant');
+const User = require('../../models/User');
+const StaffProfile = require('../../models/Staff');
+const TenantBilling = require('../../models/TenantBilling');
+const Child = require('../../models/Child'); // Add Child model
+
+
 // controllers/superadmin/analytics.controller.js
 exports.getDashboardStats = async (req, res, next) => {
   try {
@@ -87,5 +95,463 @@ exports.getTenantGrowth = async (req, res, next) => {
     });
   } catch (error) {
     next(error);
+  }
+};
+
+
+
+exports.getPlatformAnalytics = async (req, res) => {
+  try {
+    const { timeRange = '30d' } = req.query;
+    
+    // Calculate date range
+    const now = new Date();
+    const startDate = new Date();
+    
+    switch(timeRange) {
+      case '7d':
+        startDate.setDate(now.getDate() - 7);
+        break;
+      case '30d':
+        startDate.setDate(now.getDate() - 30);
+        break;
+      case '90d':
+        startDate.setDate(now.getDate() - 90);
+        break;
+      case '1y':
+        startDate.setFullYear(now.getFullYear() - 1);
+        break;
+      default:
+        startDate.setDate(now.getDate() - 30);
+    }
+
+    // ============= USER STATISTICS =============
+    const [
+      totalUsers,
+      usersByRole,
+      newUsersInPeriod,
+      usersAtPeriodStart
+    ] = await Promise.all([
+      // Total active users
+      User.countDocuments({ status: { $ne: 'deleted' } }),
+      
+      // Users by role
+      User.aggregate([
+        { $match: { status: { $ne: 'deleted' } } },
+        { $group: { _id: '$role', count: { $sum: 1 } } }
+      ]),
+      
+      // New users in time period
+      User.countDocuments({
+        createdAt: { $gte: startDate },
+        status: { $ne: 'deleted' }
+      }),
+      
+      // Users at start of period (for growth calculation)
+      User.countDocuments({
+        createdAt: { $lt: startDate },
+        status: { $ne: 'deleted' }
+      })
+    ]);
+
+    // Parse user counts by role
+    const roleCounts = {
+      directors: 0,
+      staff: 0,
+      parents: 0
+    };
+    
+    usersByRole.forEach(item => {
+      switch(item._id) {
+        case 'director':
+        case 'admin':
+          roleCounts.directors += item.count;
+          break;
+        case 'staff':
+        case 'teacher':
+        case 'assistant':
+          roleCounts.staff += item.count;
+          break;
+        case 'parent':
+          roleCounts.parents += item.count;
+          break;
+      }
+    });
+
+    // ============= CHILDREN STATISTICS =============
+    const [
+      totalChildren,
+      activeChildren,
+      childrenByStatus,
+      newChildrenInPeriod,
+      childrenAtPeriodStart
+    ] = await Promise.all([
+      // Total children (all statuses except withdrawn)
+      Child.countDocuments({ 
+        'enrollment.status': { $in: ['pending', 'active', 'inactive', 'graduated'] }
+      }),
+      
+      // Active children only
+      Child.countDocuments({ 
+        'enrollment.status': 'active'
+      }),
+      
+      // Children by enrollment status
+      Child.aggregate([
+        { 
+          $match: { 
+            'enrollment.status': { $in: ['pending', 'active', 'inactive', 'graduated'] }
+          }
+        },
+        { $group: { _id: '$enrollment.status', count: { $sum: 1 } } }
+      ]),
+      
+      // New children enrolled in time period
+      Child.countDocuments({
+        'enrollment.enrollmentDate': { $gte: startDate },
+        'enrollment.status': { $in: ['pending', 'active', 'inactive', 'graduated'] }
+      }),
+      
+      // Children at start of period
+      Child.countDocuments({
+        'enrollment.enrollmentDate': { $lt: startDate },
+        'enrollment.status': { $in: ['pending', 'active', 'inactive', 'graduated'] }
+      })
+    ]);
+
+    // ============= TENANT STATISTICS =============
+    const [
+      activeTenants,
+      inactiveTenants,
+      tenantsByStatus,
+      newTenantsInPeriod,
+      cancelledTenantsInPeriod
+    ] = await Promise.all([
+      Tenant.countDocuments({ status: 'active' }),
+      Tenant.countDocuments({ status: { $in: ['inactive', 'suspended', 'cancelled'] } }),
+      Tenant.aggregate([
+        { $group: { _id: '$status', count: { $sum: 1 } } }
+      ]),
+      Tenant.countDocuments({
+        createdAt: { $gte: startDate },
+        status: 'active'
+      }),
+      Tenant.countDocuments({
+        status: 'cancelled',
+        updatedAt: { $gte: startDate }
+      })
+    ]);
+
+    // ============= GROWTH & CHURN CALCULATIONS =============
+    const totalUsersAtStart = usersAtPeriodStart;
+    const growthRate = totalUsersAtStart > 0 
+      ? ((newUsersInPeriod / totalUsersAtStart) * 100).toFixed(2)
+      : 0;
+
+    const totalTenantsAtStart = activeTenants - newTenantsInPeriod + cancelledTenantsInPeriod;
+    const churnRate = totalTenantsAtStart > 0
+      ? ((cancelledTenantsInPeriod / totalTenantsAtStart) * 100).toFixed(2)
+      : 0;
+
+    // Children growth rate
+    const childrenGrowthRate = childrenAtPeriodStart > 0
+      ? ((newChildrenInPeriod / childrenAtPeriodStart) * 100).toFixed(2)
+      : 0;
+
+    // ============= REVENUE STATISTICS =============
+    const revenueStats = await TenantBilling.aggregate([
+      {
+        $match: {
+          status: 'paid',
+          paidAt: { $gte: startDate }
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          totalRevenue: { $sum: '$total' },
+          count: { $sum: 1 }
+        }
+      }
+    ]);
+
+    // Annual revenue
+    const annualRevenue = await TenantBilling.aggregate([
+      {
+        $match: {
+          status: 'paid',
+          'billingPeriod.year': now.getFullYear()
+        }
+      },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: '$total' }
+        }
+      }
+    ]);
+
+    // ============= TENANT BREAKDOWN =============
+    const tenantBreakdown = await Tenant.aggregate([
+      {
+        $match: { status: 'active' }
+      },
+      {
+        $group: {
+          _id: '$plan',
+          count: { $sum: 1 }
+        }
+      }
+    ]);
+
+    // ============= CHILDREN BY TENANT =============
+    const childrenByTenant = await Child.aggregate([
+      {
+        $match: {
+          'enrollment.status': 'active'
+        }
+      },
+      {
+        $group: {
+          _id: '$tenantId',
+          count: { $sum: 1 }
+        }
+      },
+      {
+        $lookup: {
+          from: 'tenants',
+          localField: '_id',
+          foreignField: '_id',
+          as: 'tenant'
+        }
+      },
+      {
+        $unwind: '$tenant'
+      },
+      {
+        $project: {
+          tenantName: '$tenant.name',
+          childrenCount: '$count'
+        }
+      },
+      {
+        $sort: { childrenCount: -1 }
+      },
+      {
+        $limit: 10
+      }
+    ]);
+
+    // ============= PLATFORM UPTIME =============
+    // You can implement actual uptime tracking, for now using placeholder
+    const platformUptime = 98.5;
+
+    // ============= RESPONSE =============
+    res.json({
+      success: true,
+      data: {
+        timeRange,
+        period: {
+          start: startDate,
+          end: now
+        },
+        users: {
+          total: totalUsers,
+          directors: roleCounts.directors,
+          staff: roleCounts.staff,
+          parents: roleCounts.parents,
+          newInPeriod: newUsersInPeriod
+        },
+        children: {
+          total: totalChildren,
+          active: activeChildren,
+          byStatus: childrenByStatus,
+          newInPeriod: newChildrenInPeriod,
+          growthRate: parseFloat(childrenGrowthRate),
+          byTenant: childrenByTenant
+        },
+        tenants: {
+          active: activeTenants,
+          inactive: inactiveTenants,
+          total: activeTenants + inactiveTenants,
+          newInPeriod: newTenantsInPeriod,
+          cancelledInPeriod: cancelledTenantsInPeriod,
+          byStatus: tenantsByStatus,
+          byPlan: tenantBreakdown
+        },
+        metrics: {
+          growthRate: parseFloat(growthRate),
+          churnRate: parseFloat(churnRate),
+          totalChildrenEnrolled: activeChildren, // Active children count
+          platformUptime: platformUptime
+        },
+        revenue: {
+          periodRevenue: revenueStats[0]?.totalRevenue || 0,
+          annualRevenue: annualRevenue[0]?.total || 0,
+          periodTransactions: revenueStats[0]?.count || 0
+        }
+      }
+    });
+
+  } catch (error) {
+    console.error('Analytics error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error fetching platform analytics',
+      error: error.message
+    });
+  }
+};
+
+// Get detailed tenant analytics including children
+exports.getTenantAnalytics = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { timeRange = '30d' } = req.query;
+
+    const now = new Date();
+    const startDate = new Date();
+    
+    switch(timeRange) {
+      case '7d': startDate.setDate(now.getDate() - 7); break;
+      case '30d': startDate.setDate(now.getDate() - 30); break;
+      case '90d': startDate.setDate(now.getDate() - 90); break;
+      case '1y': startDate.setFullYear(now.getFullYear() - 1); break;
+    }
+
+    const tenant = await Tenant.findById(id);
+    if (!tenant) {
+      return res.status(404).json({
+        success: false,
+        message: 'Tenant not found'
+      });
+    }
+
+    // Get billing history
+    const billingHistory = await TenantBilling.find({
+      tenantId: id,
+      createdAt: { $gte: startDate }
+    }).sort({ createdAt: -1 });
+
+    // Get user counts for this tenant
+    const userCounts = await User.aggregate([
+      {
+        $match: {
+          tenantId: mongoose.Types.ObjectId(id),
+          status: { $ne: 'deleted' }
+        }
+      },
+      {
+        $group: {
+          _id: '$role',
+          count: { $sum: 1 }
+        }
+      }
+    ]);
+
+    // Get children counts for this tenant
+    const childrenStats = await Child.aggregate([
+      {
+        $match: {
+          tenantId: mongoose.Types.ObjectId(id)
+        }
+      },
+      {
+        $group: {
+          _id: '$enrollment.status',
+          count: { $sum: 1 }
+        }
+      }
+    ]);
+
+    // Total active children
+    const activeChildren = await Child.countDocuments({
+      tenantId: id,
+      'enrollment.status': 'active'
+    });
+
+    // Children enrolled in period
+    const newChildren = await Child.countDocuments({
+      tenantId: id,
+      'enrollment.enrollmentDate': { $gte: startDate }
+    });
+
+    res.json({
+      success: true,
+      data: {
+        tenant,
+        userCounts,
+        childrenStats: {
+          byStatus: childrenStats,
+          active: activeChildren,
+          newInPeriod: newChildren
+        },
+        billingHistory,
+        currentBill: tenant.monthlyBill,
+        revenueStats: tenant.revenueStats,
+        platformPaymentStats: tenant.platformPaymentStats
+      }
+    });
+
+  } catch (error) {
+    console.error('Tenant analytics error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error fetching tenant analytics',
+      error: error.message
+    });
+  }
+};
+
+// Get children enrollment trends
+exports.getChildrenTrends = async (req, res) => {
+  try {
+    const { timeRange = '30d', tenantId } = req.query;
+    
+    const now = new Date();
+    const startDate = new Date();
+    
+    switch(timeRange) {
+      case '7d': startDate.setDate(now.getDate() - 7); break;
+      case '30d': startDate.setDate(now.getDate() - 30); break;
+      case '90d': startDate.setDate(now.getDate() - 90); break;
+      case '1y': startDate.setFullYear(now.getFullYear() - 1); break;
+    }
+
+    const matchStage = tenantId 
+      ? { tenantId: mongoose.Types.ObjectId(tenantId), 'enrollment.enrollmentDate': { $gte: startDate } }
+      : { 'enrollment.enrollmentDate': { $gte: startDate } };
+
+    const enrollmentTrends = await Child.aggregate([
+      {
+        $match: matchStage
+      },
+      {
+        $group: {
+          _id: {
+            year: { $year: '$enrollment.enrollmentDate' },
+            month: { $month: '$enrollment.enrollmentDate' },
+            day: { $dayOfMonth: '$enrollment.enrollmentDate' }
+          },
+          count: { $sum: 1 }
+        }
+      },
+      {
+        $sort: { '_id.year': 1, '_id.month': 1, '_id.day': 1 }
+      }
+    ]);
+
+    res.json({
+      success: true,
+      data: enrollmentTrends
+    });
+
+  } catch (error) {
+    console.error('Children trends error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Error fetching children trends',
+      error: error.message
+    });
   }
 };

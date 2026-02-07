@@ -11,7 +11,10 @@ const childSchema = new mongoose.Schema({
   },
   profile: {
     firstName: { type: String, required: true },
-    lastName: { type: String, required: true },
+    lastName: { type: String, 
+      
+      // required: true,
+       default: " " },
     address: { type: String },
     dateOfBirth: { type: Date, required: true },
     gender: {
@@ -67,7 +70,7 @@ const childSchema = new mongoose.Schema({
     },
     relationship: {
       type: String,
-      enum: ['mother', 'father', 'guardian', 'other'],
+      // enum: ['mother', 'father', 'guardian', 'other'],
       required: false
     },
     isPrimary: {

@@ -12,6 +12,7 @@ const ApiError = require('./utils/ApiError');
 const webhookController = require('./controllers/webhook.controller');
 const { asyncHandler } = require('./middlewares/asyncHandler');
 const cookieParser = require('cookie-parser');
+const { auditLogger } = require('./middlewares/auditLogger');
 
 
 const app = express();
@@ -19,7 +20,7 @@ const app = express();
 // Security middleware
 app.use(helmet());
 app.use(cors({
-  origin: ['http://localhost:5173', 'https://solara-care-updated.vercel.app'],
+  origin: ['http://localhost:5173', 'https://solara-care-updated.vercel.app','http://localhost:5174','https://solara-care-superadmin.vercel.app'],
   credentials: true,
   methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization','x-user-role']
@@ -71,6 +72,7 @@ app.get('/health', (req, res) => {
   });
 });
 
+// app.use('/api', auditLogger);
 // API routes
 app.use('/api/v1', routes);
 

@@ -23,6 +23,7 @@ const planRoutes = require('./plan.routes');
 const adminInvoiceRoutes = require('./admin.invoices.routes');
 const tenantBillingRoutes = require('./tenantBilling.routes');
 const incidentRoutes = require('./incident.routes');
+const { auditLogger } = require('../../middlewares/auditLogger');
 // const attendanceRoutes = require('./attendance.routes');
 // const billingRoutes = require('./billing.routes');
 // const messageRoutes = require('./message.routes');
@@ -32,6 +33,9 @@ const incidentRoutes = require('./incident.routes');
 // Apply middleware
 router.use(authenticate);
 router.use(tenantIsolation);
+
+router.use(auditLogger);
+
 
 // router.use(authorize('parent', 'staff', 'admin'));
 router.use('/event', authorize('parent', 'staff', 'admin'), eventRoutes);

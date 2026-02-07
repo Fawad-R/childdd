@@ -1,5 +1,5 @@
 // ============================================================================
-// AUTH CONTROLLER (With Improved Error Handling)
+// AUTH CONTROLLER (Updated with Remember Me)
 // ============================================================================
 
 const authService = require("../services/auth.service");
@@ -29,7 +29,8 @@ exports.register = async (req, res, next) => {
       tenantId,
     });
     const { accessToken, refreshToken, user } = result;
-    console.log("Login Result:", result);
+    console.log("Registration Result:", result);
+    
     // ✅ Store refresh token in HttpOnly cookie
     res.cookie("refreshToken", refreshToken, {
       httpOnly: true,
@@ -38,23 +39,14 @@ exports.register = async (req, res, next) => {
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     });
 
-
-return res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: "Registration successful",
       data: {
         user,
-        accessToken, // 👈 frontend only needs this
+        accessToken,
       },
     });
-
-    
-    // return res.status(201).json({
-    //   success: true,
-    //   message: "Registration successful",
-    //   data: result,
-    // });
-
   } catch (error) {
     return next(error);
   }
@@ -62,15 +54,16 @@ return res.status(201).json({
 
 exports.login = async (req, res, next) => {
   try {
-    const { email, password } = req.body;
-    console.log(">>>>>>>>>>>>>>>>", req.body);
+    const { email, password, rememberMe } = req.body;
+    console.log("Login request:", { email, rememberMe });
+    
     if (!email || !password) {
       return sendError(res, 400, "Email and password are required");
     }
 
-    const result = await authService.login(email, password);
+    // Pass rememberMe to the service
+    const result = await authService.login(email, password, rememberMe);
 
-    // If login returns null or false-like, treat as invalid credentials
     if (!result) {
       return sendError(res, 401, "Invalid email or password");
     }
@@ -78,12 +71,16 @@ exports.login = async (req, res, next) => {
     const { accessToken, refreshToken, user } = result;
     console.log("Login Result:", result);
 
-    // ✅ Store refresh token in HttpOnly cookie
+    // ✅ Store refresh token in HttpOnly cookie with dynamic maxAge
+    const cookieMaxAge = rememberMe 
+      ? 30 * 24 * 60 * 60 * 1000  // 30 days if rememberMe
+      : 7 * 24 * 60 * 60 * 1000;   // 7 days if not
+
     res.cookie("refreshToken", refreshToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "strict",
-      maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+      maxAge: cookieMaxAge,
     });
 
     return res.status(200).json({
@@ -91,15 +88,10 @@ exports.login = async (req, res, next) => {
       message: "Login successful",
       data: {
         user,
-        accessToken, // 👈 frontend only needs this
+        accessToken,
+        rememberMe, // Send back to frontend for info
       },
     });
-
-    // return res.status(200).json({
-    //   success: true,
-    //   message: 'Login successful',
-    //   data: result
-    // });
   } catch (error) {
     if (error.message && error.message.includes("Invalid credentials")) {
       return sendError(res, 401, "Invalid email or password");
@@ -108,21 +100,28 @@ exports.login = async (req, res, next) => {
   }
 };
 
-// auth.controller.js
 exports.logout = async (req, res, next) => {
   try {
-    // Check if req.user exists
     if (!req.user || !req.user._id) {
-      return res.status(401).json({ success: false, message: "Unauthorized: User not found" });
+      return res.status(401).json({ 
+        success: false, 
+        message: "Unauthorized: User not found" 
+      });
     }
 
     await authService.logout(req.user._id);
 
-    // Clear cookie
+    // Clear both possible cookie names
+    res.clearCookie("refreshToken", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+    });
+    
     res.clearCookie("jwt", {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
-      sameSite: "Strict",
+      sameSite: "strict",
     });
 
     return res.json({
@@ -131,10 +130,12 @@ exports.logout = async (req, res, next) => {
     });
   } catch (error) {
     console.error("Controller logout error:", error);
-    return res.status(500).json({ success: false, message: "Server error during logout" });
+    return res.status(500).json({ 
+      success: false, 
+      message: "Server error during logout" 
+    });
   }
 };
-
 
 exports.refreshToken = async (req, res, next) => {
   try {
@@ -235,6 +236,7 @@ exports.getProfile = async (req, res, next) => {
 exports.updateProfile = async (req, res, next) => {
   try {
     const updates = req.body;
+    console.log('updates', updates);
     const user = await authService.updateProfile(req.user._id, updates);
 
     if (!user) {

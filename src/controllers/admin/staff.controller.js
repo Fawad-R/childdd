@@ -132,12 +132,19 @@ exports.createStaff = async (req, res, next) => {
       throw new ApiError(400, "Name, email and role are required");
     }
 
-    const [firstName, ...rest] = name.split(" ");
-    const lastName = rest.join(" ") || "";
+    // const [firstName, ...rest] = name.split(" ");
+    // const lastName = rest.join(" ") || "";
 
     const p = generateTempPassword(8);
     console.log("p >>>>>>>>>>>", p);
     let password = await bcrypt.hash(p, 12);
+
+    const trimmedName = name.trim();
+    const parts = trimmedName.split(" ");
+
+    const firstName = parts[0];
+    const lastName = parts.length > 1 ? parts.slice(1).join(" ") : "";
+
     // Create user
     const user = await User.create(
       [
@@ -179,17 +186,21 @@ exports.createStaff = async (req, res, next) => {
         { session },
       );
     }
-await Tenant.updateOne(
-  { _id: req.tenantId },
-  { $inc: { "currentCounts.staff": 1 } },
-  { session }
-);
+    await Tenant.updateOne(
+      { _id: req.tenantId },
+      { $inc: { "currentCounts.staff": 1 } },
+      { session },
+    );
     await session.commitTransaction();
     session.endSession();
 
+    const createdUser = user[0];
+
+
     await sendEmailService.sendTempPasswordEmail({
       // name,
-       name: `${user.profile.firstName} ${user.profile.lastName}`,
+      // name: `${user.profile.firstName} ${user.profile.lastName}`,
+      name: `${createdUser.profile.firstName} ${createdUser.profile.lastName}`.trim(),
 
       email,
       tempPassword: p,
@@ -291,10 +302,10 @@ exports.deleteStaff = async (req, res, next) => {
     await StaffProfile.deleteOne({ _id: staff._id }, { session });
     await User.deleteOne({ _id: staff.userId }, { session });
     await Tenant.updateOne(
-  { _id: req.tenantId },
-  { $inc: { "currentCounts.staff": -1 } },
-  { session }
-);
+      { _id: req.tenantId },
+      { $inc: { "currentCounts.staff": -1 } },
+      { session },
+    );
     await session.commitTransaction();
     session.endSession();
 

@@ -222,9 +222,9 @@ exports.updateMyProfile = async (req, res, next) => {
     }
 
     // Phone number validation (if provided)
-    if (profile.phoneNumber) {
+    if (profile.phone) {
       const phoneRegex = /^[\d\s\-\+\(\)]+$/;
-      if (!phoneRegex.test(profile.phoneNumber)) {
+      if (!phoneRegex.test(profile.phone)) {
         return res.status(400).json({ 
           success: false,
           message: 'Invalid phone number format' 
@@ -247,7 +247,7 @@ exports.updateMyProfile = async (req, res, next) => {
     const allowedFields = [
       'firstName',
       'lastName',
-      'phoneNumber',
+      'phone',
       'designation',
       'emergencyContact',
       'address',

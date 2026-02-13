@@ -50,14 +50,26 @@ await Tenant.updateOne(
   { $inc: { "currentCounts.staff": 1 } },
   // { session }
 );
-  await sendEmailService.sendTempPasswordEmail({
-      //  name:user.name,
-       name: `${user.profile.firstName} ${user.profile.lastName}`,
+  // await sendEmailService.sendTempPasswordEmail({
+  //     //  name:user.name,
+  //      name: `${user.profile.firstName} ${user.profile.lastName}`,
 
-       email:user.email,
-       tempPassword: p,
-       role: "parent",
-     });
+  //      email:user.email,
+  //      tempPassword: p,
+  //      role: "parent",
+  //    });
+
+  sendEmailService
+  .sendTempPasswordEmail({
+    name: `${user.profile.firstName} ${user.profile.lastName}`,
+    email: user.email,
+    tempPassword: p,
+    role: "parent",
+  })
+  .catch(err => {
+    console.error("Email failed:", err);
+  });
+
 }
 
 
@@ -125,7 +137,7 @@ exports.getUserById = async (req, res, next) => {
 exports.updateUser = async (req, res, next) => {
   try {
     const { profile, status } = req.body;
-
+    console.log('req.body >>',req.body)
     const query = { _id: req.params.id };
 
     if (req.user.role !== 'superadmin') {

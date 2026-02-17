@@ -20,7 +20,8 @@ const app = express();
 // Security middleware
 app.use(helmet());
 app.use(cors({
-  origin: ['http://localhost:5173', 'https://solara-care-updated.vercel.app','http://localhost:5174','https://solara-care-superadmin.vercel.app'],
+  origin: [   'http://solaracare-frontend1.s3-website.us-east-2.amazonaws.com',
+    'http://solaracare-frontend2.s3-website.us-east-2.amazonaws.com','http://localhost:5173', 'https://solara-care-updated.vercel.app','http://localhost:5174','https://solara-care-superadmin.vercel.app'],
   credentials: true,
   methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization','x-user-role']

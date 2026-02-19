@@ -3,6 +3,7 @@ const IncidentReport = require("../../models/Incident");
 const Child = require("../../models/Child");
 const StaffProfile = require("../../models/Staff");
 const ApiError = require("../../utils/ApiError");
+const { nanoid } = require("nanoid");
 
 /**
  * Helper function to get staff's classroom
@@ -85,7 +86,9 @@ exports.createIncident = async (req, res, next) => {
       const lastNum = parseInt(lastIncident.incidentNumber.split("-")[1]);
       nextNumber = lastNum + 1;
     }
-    const incidentNumber = `INC-${String(nextNumber).padStart(6, "0")}`;
+    // const incidentNumber = `INC-${String(nextNumber).padStart(6, "0")}`;
+    const incidentNumber = `INC-${nanoid(6).toUpperCase()}`;
+
 
     // 5️⃣ Parse date
     let incidentDate;

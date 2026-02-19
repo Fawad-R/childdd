@@ -5,8 +5,11 @@ const  Tenant  = require('../../models/Tenant');
 
 exports.getAllChildren = async (req, res, next) => {
   try {
-    const { status, page = 1, limit = 10, search } = req.query;
-    
+    // const { status, page = 1, limit = 10, search } = req.query;
+    const { status,search} = req.query;
+    const pageNumber = parseInt(req.query.page) || 1;
+const limitNumber = parseInt(req.query.limit) || 10;
+
     const query = { tenantId: req.tenantId };
     if (status) query['enrollment.status'] = status;
     if (search) {
@@ -19,8 +22,8 @@ exports.getAllChildren = async (req, res, next) => {
     const children = await Child.find(query)
       .populate('parents.userId', 'profile email')
       .populate('classroom.current')
-      .limit(limit * 1)
-      .skip((page - 1) * limit)
+      .limit(limitNumber)
+      .skip((pageNumber - 1) * limitNumber)
       .sort({ createdAt: -1 });
     
     const count = await Child.countDocuments(query);
@@ -29,8 +32,8 @@ exports.getAllChildren = async (req, res, next) => {
       success: true,
       data: {
         children,
-        totalPages: Math.ceil(count / limit),
-        currentPage: page,
+        totalPages: Math.ceil(count / limitNumber),
+        currentPage: pageNumber,
         total: count
       }
     });

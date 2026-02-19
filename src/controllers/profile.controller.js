@@ -54,7 +54,7 @@ exports.changePassword = async (req, res, next) => {
     const isPasswordValid = await bcrypt.compare(currentPassword, user.password);
     
     if (!isPasswordValid) {
-      return res.status(401).json({ 
+      return res.status(40).json({ 
         success: false,
         message: 'Current password is incorrect' 
       });

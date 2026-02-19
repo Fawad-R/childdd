@@ -92,12 +92,14 @@ class AuthService {
     console.log('>>>>>>>>>>>>>>>> user', user);
     
     if (!user) {
-      throw new Error('Invalid credentials');
+      // throw new Error('Invalid credentials');
+      return null;
     }
     
     // Check if user is active
     if (!user.isActive) {
-      throw new Error('Account is deactivated');
+      // throw new Error('Account is deactivated');
+      return { error: "Account is deactivated" };
     }
     
     // Verify password
@@ -105,7 +107,8 @@ class AuthService {
     console.log('>>>>>>>>>>>>>>>> isPasswordValid', isPasswordValid);
 
     if (!isPasswordValid) {
-      throw new Error('Invalid credentials');
+      // throw new Error('Invalid credentials');
+       return null;
     }
     
     // Generate tokens with appropriate expiration based on rememberMe
@@ -243,6 +246,7 @@ class AuthService {
   generateAccessToken(userId, role, rememberMe = false) {
     // If rememberMe: 7 days, else: 15 minutes
     const expiresIn = rememberMe ? '7d' : (process.env.JWT_EXPIRES_IN || '15m');
+    // const expiresIn = '1m';
     
     return jwt.sign(
       { userId, role, rememberMe },
@@ -260,6 +264,7 @@ class AuthService {
   generateRefreshToken(userId, rememberMe = false) {
     // If rememberMe: 30 days, else: 7 days
     const expiresIn = rememberMe ? '30d' : '7d';
+    // const expiresIn = '1m';
     
     return jwt.sign(
       { userId, rememberMe },

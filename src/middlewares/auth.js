@@ -76,6 +76,7 @@ exports.authenticate = async (req, res, next) => {
           
           // Generate new access token with appropriate expiration
           const expiresIn = rememberMe ? '7d' : (process.env.JWT_EXPIRES_IN || '15m');
+          // const expiresIn = rememberMe ? '7d' : (process.env.JWT_EXPIRES_IN || '1m');
           
           const newAccessToken = jwt.sign(
             { userId: user._id, role: user.role, rememberMe },

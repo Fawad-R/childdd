@@ -6,23 +6,27 @@ class TenantNotificationService {
   /**
    * Send notification to specific user
    */
-  static async sendToUser(recipientId, recipientRole, data) {
-    const notification = await Notification.create({
-      recipientId,
-      recipientRole,
-      title: data.title,
-      message: data.message,
-      category: data.category,
-      type: data.type || 'info',
-      relatedEntity: data.relatedEntity,
-      actionUrl: data.actionUrl,
-      actionText: data.actionText,
-      metadata: data.metadata,
-      expiresAt: data.expiresAt
-    });
-    
-    return notification;
-  }
+static async sendToUser(recipientId, recipientRole, data) {
+  // Normalize role to a known value if needed
+  const allowedRoles = ['superadmin', 'admin', 'staff', 'parent', 'teacher', 'owner'];
+  const safeRole = allowedRoles.includes(recipientRole) ? recipientRole : 'staff';
+
+  const notification = await Notification.create({
+    recipientId,
+    recipientRole: safeRole,   // ✅ never passes an invalid role
+    title: data.title,
+    message: data.message,
+    category: data.category,
+    type: data.type || 'info',
+    relatedEntity: data.relatedEntity,
+    actionUrl: data.actionUrl,
+    actionText: data.actionText,
+    metadata: data.metadata,
+    expiresAt: data.expiresAt
+  });
+
+  return notification;
+}
   
   /**
    * Send notification to all super admins

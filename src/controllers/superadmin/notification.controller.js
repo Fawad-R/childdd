@@ -53,7 +53,7 @@ exports.createNotification = async (req, res, next) => {
 // ==============================
 exports.getNotifications = async (req, res, next) => {
   try {
-    const { recipient, tenantId, read, type, page = 1, limit = 20 } = req.query;
+    const { recipient, tenantId, read, type, page = 1, limit  } = req.query;
 
     const query = {};
     if (recipient) query.recipient = recipient;
@@ -136,4 +136,31 @@ exports.deleteNotification = async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+};
+
+// POST /api/superadmin/notifications/send
+exports.sendNotification = async (req, res, next) => {
+  try {
+    const { recipientIds, tenantId, role, title, message, category, type, actionUrl } = req.body;
+    // recipientIds: specific users OR derive from role+tenantId
+    let targets = recipientIds;
+
+    if (!targets?.length && role) {
+      // find all users with that role under tenantId
+      const User = require('../../models/User');
+      const users = await User.find({ role, ...(tenantId && { tenantId }) }).select('_id');
+      targets = users.map(u => u._id);
+    }
+
+    const notifications = await Notification.insertMany(
+      targets.map(recipient => ({
+        recipient, tenantId, title, message,
+        category: category || 'announcement',
+        type: type || 'info',
+        actionUrl, isRead: false,
+      }))
+    );
+
+    res.status(201).json({ success: true, count: notifications.length });
+  } catch (err) { next(err); }
 };

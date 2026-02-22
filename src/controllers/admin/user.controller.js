@@ -45,20 +45,12 @@ exports.createUser = async (req, res, next) => {
       approvalStatus: role === 'admin' ? 'pending' : 'approved'
     });
 if(user.role=='parent'){
-await Tenant.updateOne(
-  { _id: req.tenantId },
-  { $inc: { "currentCounts.staff": 1 } },
-  // { session }
-);
-  // await sendEmailService.sendTempPasswordEmail({
-  //     //  name:user.name,
-  //      name: `${user.profile.firstName} ${user.profile.lastName}`,
-
-  //      email:user.email,
-  //      tempPassword: p,
-  //      role: "parent",
-  //    });
-
+// await Tenant.updateOne(
+//   { _id: req.tenantId },
+//   { $inc: { "currentCounts.staff": 1 } },
+//   // { session }
+// );
+  
   sendEmailService
   .sendTempPasswordEmail({
     name: `${user.profile.firstName} ${user.profile.lastName}`,

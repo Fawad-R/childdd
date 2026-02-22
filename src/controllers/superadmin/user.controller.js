@@ -1,6 +1,8 @@
 // controllers/superadmin/user.controller.js
 
 const User = require('../../models/User');
+const Tenant = require('../../models/Tenant');
+
 const bcrypt = require('bcryptjs');
 const sendEmailService = require("../../services/send.email.service");
 const crypto = require("crypto");
@@ -61,7 +63,11 @@ exports.createUser = async (req, res, next) => {
       approvalStatus: 'pending',
       status: 'inactive' // Inactive until approved
     });
-
+ await Tenant.updateOne(
+      { _id: tenantId },
+      { $inc: { "currentCounts.admins": 1 } },
+      // { session },
+    );
     // Send temporary password email
     await sendEmailService.sendTempPasswordEmail({
       name: `${user.profile.firstName} ${user.profile.lastName}`,
@@ -334,7 +340,12 @@ exports.deleteUser = async (req, res, next) => {
     if (!deleted) {
       return res.status(404).json({ message: 'Admin user not found' });
     }
-
+    console.log('req.tenantId for superrr',req.tenantId)
+ await Tenant.updateOne(
+      { _id: req.body.tenantId },
+      { $inc: { "currentCounts.admins": -1 } },
+      // { session },
+    );
     res.json({ 
       success: true, 
       message: 'Admin user deleted successfully' 

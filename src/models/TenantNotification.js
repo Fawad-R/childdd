@@ -10,7 +10,7 @@ const tenantNotificationSchema = new mongoose.Schema({
   },
   recipientRole: {
     type: String,
-    enum: ['superadmin', 'admin', 'staff', 'parent'],
+    // enum: ['superadmin', 'admin', 'staff', 'parent'],
     required: true
   },
   

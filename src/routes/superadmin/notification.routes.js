@@ -8,5 +8,6 @@ router.get('/', notificationController.getNotifications); // List with filters
 router.get('/:id', notificationController.getNotificationById); // Single
 router.patch('/:id/read', notificationController.markAsRead); // Mark read
 router.delete('/:id', notificationController.deleteNotification); // Delete
+router.post('/send', notificationController.sendNotification); // Delete
 
 module.exports = router;

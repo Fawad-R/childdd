@@ -5,6 +5,7 @@ const User = require('../../models/User');
 const Child = require('../../models/Child');
 const InvoiceService = require('../../services/invoice.service');
 const ApiError = require('../../utils/ApiError');
+const PlatformSettings = require('../../models/PlatformSettings');
 
 // Get all invoices (now using TenantBilling)
 exports.getAllInvoices = async (req, res, next) => {
@@ -115,20 +116,16 @@ async function generateBillingForTenant(tenantId, month, year, generatedByUserId
     throw new ApiError(404, 'Tenant not found');
   }
 
-  console.log('=== TENANT DEBUG INFO ===');
-  console.log('Tenant ID:', tenantId);
-  console.log('Tenant pricing field:', tenant.pricing);
-  console.log('Tenant basePricing field:', tenant.basePricing);
-  console.log('Full tenant object keys:', Object.keys(tenant.toObject()));
+  // =============================
+  // COUNT ACTIVE USERS
+  // =============================
 
-  // Try counting with tenantId first
   let staffCount = await User.countDocuments({
     tenantId,
     role: 'staff',
     status: 'active'
   });
 
-  // If no results, try with 'tenant' field
   if (staffCount === 0) {
     staffCount = await User.countDocuments({
       tenant: tenantId,
@@ -137,13 +134,11 @@ async function generateBillingForTenant(tenantId, month, year, generatedByUserId
     });
   }
 
-  // Count children
   let childrenCount = await Child.countDocuments({
     tenantId,
     status: { $in: ['active', 'enrolled'] }
   });
 
-  // If no results, try with 'tenant' field
   if (childrenCount === 0) {
     childrenCount = await Child.countDocuments({
       tenant: tenantId,
@@ -151,14 +146,12 @@ async function generateBillingForTenant(tenantId, month, year, generatedByUserId
     });
   }
 
-  // Count admins
   let adminCount = await User.countDocuments({
     tenantId,
     role: 'admin',
     status: 'active'
   });
 
-  // If no results, try with 'tenant' field
   if (adminCount === 0) {
     adminCount = await User.countDocuments({
       tenant: tenantId,
@@ -167,71 +160,63 @@ async function generateBillingForTenant(tenantId, month, year, generatedByUserId
     });
   }
 
-  // If still 0, use the currentCounts from tenant object (as shown in frontend)
+  // Fallback to stored currentCounts if everything is 0
   if (staffCount === 0 && childrenCount === 0 && adminCount === 0) {
     staffCount = tenant.currentCounts?.staff || 0;
     childrenCount = tenant.currentCounts?.children || 0;
     adminCount = tenant.currentCounts?.admins || 0;
-    console.log('Using currentCounts from tenant:', { staffCount, childrenCount, adminCount });
   }
 
-  console.log('Final Counts:', { staffCount, childrenCount, adminCount });
+  // =============================
+  // PLATFORM PRICING RESOLUTION
+  // =============================
 
-  // Try multiple possible pricing field structures
-  let STAFF_RATE = 0;
-  let CHILDREN_RATE = 0;
-  let ADMIN_RATE = 0;
+  const platformSettings = await PlatformSettings.findOne();
 
-  // Check different possible pricing structures
-  if (tenant.pricing) {
-    STAFF_RATE = tenant.pricing.pricePerStaff || tenant.pricing.staffRate || 0;
-    CHILDREN_RATE = tenant.pricing.pricePerChild || tenant.pricing.childRate || tenant.pricing.childrenRate || 0;
-    ADMIN_RATE = tenant.pricing.pricePerAdmin || tenant.pricing.adminRate || 0;
-    console.log('Found rates in tenant.pricing:', { STAFF_RATE, CHILDREN_RATE, ADMIN_RATE });
+  if (!platformSettings) {
+    throw new ApiError(500, 'Platform settings not found');
   }
 
-  // Fallback to basePricing if pricing doesn't exist or all rates are 0
-  if (STAFF_RATE === 0 && CHILDREN_RATE === 0 && ADMIN_RATE === 0) {
-    if (tenant.basePricing) {
-      STAFF_RATE = tenant.basePricing.pricePerStaff || tenant.basePricing.staffRate || 0;
-      CHILDREN_RATE = tenant.basePricing.pricePerChild || tenant.basePricing.childRate || tenant.basePricing.childrenRate || 0;
-      ADMIN_RATE = tenant.basePricing.pricePerAdmin || tenant.basePricing.adminRate || 0;
-      console.log('Found rates in tenant.basePricing:', { STAFF_RATE, CHILDREN_RATE, ADMIN_RATE });
-    }
-  }
+  // Check if custom pricing exists for this tenant
+  const customPricing = platformSettings.customPricingOptions.find(
+    cp => String(cp.applicableTo) === String(tenant._id)
+  );
 
-  // Final fallback to environment variables
-  if (STAFF_RATE === 0 && CHILDREN_RATE === 0 && ADMIN_RATE === 0) {
-    STAFF_RATE = parseFloat(process.env.STAFF_RATE || 5);
-    CHILDREN_RATE = parseFloat(process.env.CHILDREN_RATE || 5);
-    ADMIN_RATE = parseFloat(process.env.ADMIN_RATE || 10);
-    console.log('Using fallback rates from environment:', { STAFF_RATE, CHILDREN_RATE, ADMIN_RATE });
-  }
+  // Use custom pricing if exists, otherwise base pricing
+  const effectivePricing = customPricing || platformSettings.basePricing;
+
+  const STAFF_RATE = effectivePricing.pricePerStaff || 0;
+  const CHILDREN_RATE = effectivePricing.pricePerChild || 0;
+  const ADMIN_RATE = effectivePricing.pricePerAdmin || 0;
+
+  // =============================
+  // CALCULATIONS
+  // =============================
 
   const staffTotal = staffCount * STAFF_RATE;
   const childrenTotal = childrenCount * CHILDREN_RATE;
   const adminTotal = adminCount * ADMIN_RATE;
 
-  console.log('Calculation breakdown:', { staffTotal, childrenTotal, adminTotal });
-
   const subtotal = staffTotal + childrenTotal + adminTotal;
 
-  // Calculate tax if applicable
   const taxRate = parseFloat(process.env.TAX_RATE || 0);
   const taxAmount = subtotal * (taxRate / 100);
 
   const total = subtotal + taxAmount;
 
-  console.log('Final totals:', { subtotal, taxAmount, total });
-  console.log('=== END DEBUG INFO ===');
+  // =============================
+  // INVOICE METADATA
+  // =============================
 
-  // Set due date (e.g., 15 days from now)
   const dueDate = new Date();
   dueDate.setDate(dueDate.getDate() + 15);
 
-  // Generate invoice number
   const count = await TenantBilling.countDocuments();
   const invoiceNumber = `TB-${year}${String(month).padStart(2, '0')}-${String(count + 1).padStart(5, '0')}`;
+
+  // =============================
+  // CREATE BILLING RECORD
+  // =============================
 
   const billing = await TenantBilling.create({
     tenantId,
@@ -251,6 +236,12 @@ async function generateBillingForTenant(tenantId, month, year, generatedByUserId
       adminRate: ADMIN_RATE,
       adminTotal
     },
+    pricingSnapshot: {
+      pricePerStaff: STAFF_RATE,
+      pricePerChild: CHILDREN_RATE,
+      pricePerAdmin: ADMIN_RATE,
+      customPricingApplied: !!customPricing
+    },
     subtotal,
     tax: {
       rate: taxRate,
@@ -261,7 +252,10 @@ async function generateBillingForTenant(tenantId, month, year, generatedByUserId
     generatedBy: generatedByUserId
   });
 
-  // Update tenant's pending amount
+  // =============================
+  // UPDATE TENANT PENDING AMOUNT
+  // =============================
+
   await Tenant.findByIdAndUpdate(tenantId, {
     $inc: { 'platformPaymentStats.pendingAmount': total }
   });

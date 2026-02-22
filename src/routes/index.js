@@ -17,6 +17,9 @@ const uploadRoutes = require('./upload.routes');
 const paymentRoutes = require('./payment.routes');
 const invoiceRoutes = require('./parent/invoice.routes');
 const profileRoutes = require('./profile.routes');
+const supportRoutes = require('./support.routes');
+const notificationRoutes = require('./notifcation.routes');
+const tenantNotificationRoutes = require('./superadmin/tenant.notification.routes');
 const { auditLogger } = require('../middlewares/auditLogger');
 
 // Public routes
@@ -35,5 +38,8 @@ router.use('/upload', uploadRoutes);
 router.use('/payments', paymentRoutes);
 router.use('/invoices', invoiceRoutes);
 router.use('/profile', profileRoutes);
+router.use('/support', supportRoutes);
+// router.use('/tenant/notifications', notificationRoutes);
+router.use('/tenant/notifications', tenantNotificationRoutes);
 
 module.exports = router;

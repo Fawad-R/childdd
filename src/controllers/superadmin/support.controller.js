@@ -295,6 +295,23 @@ exports.resolveError = async (req, res, next) => {
   }
 };
 
+exports.getMyTickets = async (req, res, next) => {
+  try {
+    const tickets = await SupportTicket.find({
+      submittedBy: req.user._id
+    })
+      .sort({ createdAt: -1 });
+
+    res.json({
+      success: true,
+      data: tickets
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+
 // Helper function
 function getTimeAgo(date) {
   const seconds = Math.floor((new Date() - date) / 1000);

@@ -18,6 +18,7 @@ static async sendToUser(recipientId, recipientRole, data) {
     message: data.message,
     category: data.category,
     type: data.type || 'info',
+    priority: data.priority || 'normal', 
     relatedEntity: data.relatedEntity,
     actionUrl: data.actionUrl,
     actionText: data.actionText,

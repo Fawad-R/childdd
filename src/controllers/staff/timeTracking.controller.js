@@ -1,51 +1,60 @@
 const TimeTracking = require('../../models/TimeTracking');
-const moment = require('moment');
+// const moment = require('moment');
 const ApiError = require('../../utils/ApiError');
 
 // ======================= CLOCK IN =======================
+const moment = require("moment-timezone");
+
 exports.clockIn = async (req, res, next) => {
   try {
     const user = req.user;
-    const { method = 'manual', location } = req.body;
+    const { method = "manual", location } = req.body;
 
-    const today = moment().startOf('day').toDate();
+    const startOfDay = moment().tz("Asia/Karachi").startOf("day").toDate();
+    const endOfDay = moment().tz("Asia/Karachi").endOf("day").toDate();
 
     let record = await TimeTracking.findOne({
       tenantId: user.tenantId,
       userId: user._id,
-      date: today,
+      date: { $gte: startOfDay, $lte: endOfDay }
     });
 
     if (record?.clockIn?.time) {
-      return next(new ApiError(400, 'Already clocked in today'));
+      return next(new ApiError(400, "Already clocked in today"));
     }
 
     if (!record) {
       record = new TimeTracking({
         tenantId: user.tenantId,
         userId: user._id,
-        date: today,
+        date: startOfDay
       });
     }
 
+    // Build clockIn object safely
     record.clockIn = {
       time: new Date(),
-      method,
-      location,
+      method
     };
 
-     // 🔥 THIS IS WHERE IT GOES
-    record.attendanceStatus = 'present';
+    if (location) {
+      record.clockIn.location = location;
+    }
+
+    record.attendanceStatus = "present";
     record.markedByAdmin = false;
-    
+
     await record.save();
 
-    res.json({ success: true, data: record });
+    res.json({
+      success: true,
+      data: record
+    });
+
   } catch (err) {
     next(err);
   }
 };
-
 // ======================= CLOCK OUT =======================
 exports.clockOut = async (req, res, next) => {
   try {

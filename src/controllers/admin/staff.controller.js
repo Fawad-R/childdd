@@ -123,6 +123,7 @@ exports.getStaffById = async (req, res, next) => {
 exports.createStaff = async (req, res, next) => {
   const session = await mongoose.startSession();
   session.startTransaction();
+    console.log("this is calc", req.body);
 
   try {
     console.log(">>>>>>>>>>>>>> req.body", req.body);
@@ -214,12 +215,19 @@ exports.createStaff = async (req, res, next) => {
       password,
     });
   } catch (err) {
-    try {
-      await session.abortTransaction();
-    } catch (e) {}
-    session.endSession();
-    next(err);
+  try {
+    await session.abortTransaction();
+  } catch (e) {}
+
+  session.endSession();
+
+  // Handle duplicate email error
+  if (err.code === 11000 && err.keyPattern?.email) {
+    return next(new ApiError(400, "Email already exists"));
   }
+
+  next(err);
+}
 };
 
 // ---------------------------

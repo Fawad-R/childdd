@@ -1,5 +1,7 @@
 const Appointment = require('../../models/Appointment');
-
+const TenantNotificationService  = require('../../services/tenant.notification.service');
+// const TenantNotificationService  = require('../../services/notification.service');
+// const notificationService = require('../../services/tenant.notification.service');
 exports.createAppointment = async (req, res, next) => {
   try {
     const appointment = await Appointment.create({
@@ -55,19 +57,45 @@ exports.deleteAppointment = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
+
 exports.respondAppointment = async (req, res, next) => {
   try {
     const { status, responseMessage } = req.body;
+    
     const appointment = await Appointment.findByIdAndUpdate(
       req.params.id,
-      {
-        status,
-        responseMessage,
-        approvedBy: req.user._id
-      },
+      { status, responseMessage, approvedBy: req.user._id },
       { new: true }
-    );
+    ).populate('requestedBy', 'profile role');
+
+    console.log('requestedBy._id:', appointment?.requestedBy?._id);
+    console.log('requestedBy.role:', appointment?.requestedBy?.role);
+
+    if (appointment?.requestedBy) {
+      try {
+        const notif = await TenantNotificationService.sendToUser(
+          appointment.requestedBy._id,
+          appointment.requestedBy.role || 'parent',
+          {
+            title: status === 'approved' ? 'Appointment Approved' : 'Appointment Declined',
+            message: `Your appointment has been ${status}. ${responseMessage || ''}`,
+            category: 'appointment',
+            type: status === 'approved' ? 'success' : 'error',
+            relatedEntity: {
+              entityType: 'Appointment',
+              entityId: appointment._id
+            },
+          }
+        );
+        console.log('Notification created:', JSON.stringify(notif)); // ← see what was saved
+      } catch (notifError) {
+        console.error('Notification FAILED:', notifError.message, notifError); // ← full error
+      }
+    }
 
     res.json({ success: true, data: appointment });
-  } catch (err) { next(err); }
+  } catch (err) { 
+    console.error('respondAppointment ERROR:', err);
+    next(err); 
+  }
 };

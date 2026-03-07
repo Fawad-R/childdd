@@ -388,7 +388,7 @@ async createTenantPaymentIntent(req, res) {
 
     if (!user?.stripe?.customerId) {
       await stripeService.createCustomer(req.user._id);
-      await user.reload();
+      // await user.reload();
     }
 
     const setupIntent = await stripe.setupIntents.create({

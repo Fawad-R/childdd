@@ -8,7 +8,9 @@ exports.createLessonPlan = async (req, res, next) => {
       createdBy: req.user._id
     });
     res.status(201).json({ success: true, data: lesson });
-  } catch (err) { next(err); }
+  } catch (err) {
+    next(err);
+  }
 };
 
 exports.getLessonPlans = async (req, res, next) => {

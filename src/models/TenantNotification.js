@@ -38,7 +38,8 @@ const tenantNotificationSchema = new mongoose.Schema({
       'compliance',             // Compliance issues
       'support',                // Support ticket updates
       'error',                  // System errors
-      'announcement'            // General announcements
+      'announcement'  ,          // General announcements
+      'appointment'
     ]
   },
   
@@ -48,12 +49,16 @@ const tenantNotificationSchema = new mongoose.Schema({
     enum: ['success', 'error', 'warning', 'info'],
     default: 'info'
   },
-  
+  priority: {
+  type: String,
+  enum: ['low', 'normal', 'high', 'urgent'],
+  default: 'normal'
+},
   // Related data - helps track what the notification is about
   relatedEntity: {
     entityType: {
       type: String,
-      enum: ['Tenant', 'User', 'Payment', 'SupportTicket', 'ErrorLog', 'Onboarding', 'Invoice', 'Child', 'Staff']
+      enum: ['Tenant', 'User', 'Appointment', 'Payment', 'SupportTicket', 'ErrorLog', 'Onboarding', 'Invoice', 'Child', 'Staff']
     },
     entityId: mongoose.Schema.Types.ObjectId
   },

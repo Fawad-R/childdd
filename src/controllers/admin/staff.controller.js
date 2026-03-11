@@ -123,86 +123,54 @@ exports.getStaffById = async (req, res, next) => {
 exports.createStaff = async (req, res, next) => {
   const session = await mongoose.startSession();
   session.startTransaction();
-    console.log("this is calc", req.body);
 
   try {
-    console.log(">>>>>>>>>>>>>> req.body", req.body);
-    const { name, email, role, classroom } = req.body;
+    const { name, email, role, classroom = [] } = req.body; // 👈 array now
 
     if (!name || !email || !role) {
       throw new ApiError(400, "Name, email and role are required");
     }
 
-    // const [firstName, ...rest] = name.split(" ");
-    // const lastName = rest.join(" ") || "";
-
     const p = generateTempPassword(8);
-    console.log("p >>>>>>>>>>>", p);
-    let password = await bcrypt.hash(p, 12);
+    const password = await bcrypt.hash(p, 12);
 
     const trimmedName = name.trim();
     const parts = trimmedName.split(" ");
-
     const firstName = parts[0];
     const lastName = parts.length > 1 ? parts.slice(1).join(" ") : "";
 
-    // Create user
     const user = await User.create(
-      [
-        {
-          email,
-          role: "staff",
-          profile: { firstName, lastName },
-          password, // hashed in pre-save hook
-          tenantId: req.tenantId,
-          createdBy: req.user._id,
-        },
-      ],
-      { session },
+      [{ email, role: "staff", profile: { firstName, lastName }, password, tenantId: req.tenantId, createdBy: req.user._id }],
+      { session }
     );
+
+    const classroomArray = Array.isArray(classroom) ? classroom : classroom ? [classroom] : [];
 
     const staffProfile = await StaffProfile.create(
-      [
-        {
-          userId: user[0]._id,
-          tenantId: req.tenantId,
-          role,
-          classroom: classroom || null,
-        },
-      ],
-      { session },
+      [{ userId: user[0]._id, tenantId: req.tenantId, role, classroom: classroomArray }],
+      { session }
     );
 
-    // Assign classroom
-    if (classroom) {
+    // Assign teacher to all selected classrooms
+    if (classroomArray.length > 0) {
       await Classroom.updateMany(
+        { _id: { $in: classroomArray } },
         { teacher: user[0]._id },
-        { $unset: { teacher: "" } },
-        { session },
-      );
-
-      await Classroom.findByIdAndUpdate(
-        classroom,
-        { teacher: user[0]._id },
-        { session },
+        { session }
       );
     }
+
     await Tenant.updateOne(
       { _id: req.tenantId },
       { $inc: { "currentCounts.staff": 1 } },
-      { session },
+      { session }
     );
+
     await session.commitTransaction();
     session.endSession();
 
-    const createdUser = user[0];
-
-
     await sendEmailService.sendTempPasswordEmail({
-      // name,
-      // name: `${user.profile.firstName} ${user.profile.lastName}`,
-      name: `${createdUser.profile.firstName} ${createdUser.profile.lastName}`.trim(),
-
+      name: `${firstName} ${lastName}`.trim(),
       email,
       tempPassword: p,
       role: "staff",
@@ -212,24 +180,16 @@ exports.createStaff = async (req, res, next) => {
       success: true,
       message: "Staff created successfully",
       data: staffProfile[0],
-      password,
     });
   } catch (err) {
-  try {
-    await session.abortTransaction();
-  } catch (e) {}
-
-  session.endSession();
-
-  // Handle duplicate email error
-  if (err.code === 11000 && err.keyPattern?.email) {
-    return next(new ApiError(400, "Email already exists"));
+    try { await session.abortTransaction(); } catch (e) {}
+    session.endSession();
+    if (err.code === 11000 && err.keyPattern?.email) {
+      return next(new ApiError(400, "Email already exists"));
+    }
+    next(err);
   }
-
-  next(err);
-}
 };
-
 // ---------------------------
 // Update Staff
 // ---------------------------
@@ -243,32 +203,35 @@ exports.updateStaff = async (req, res, next) => {
     const staff = await StaffProfile.findById(req.params.id).session(session);
     if (!staff) throw new ApiError(404, "Staff not found");
 
-    // Update StaffProfile
     if (role) staff.role = role;
 
-    // Update classroom
     if (classroom !== undefined) {
-      if (staff.classroom) {
-        await Classroom.findByIdAndUpdate(
-          staff.classroom,
-          { teacher: null },
-          { session },
+      const incomingArray = Array.isArray(classroom) ? classroom : classroom ? [classroom] : [];
+      const previousArray = (staff.classroom || []).map((id) => id.toString());
+
+      // Classrooms removed — unset teacher
+      const removed = previousArray.filter((id) => !incomingArray.includes(id));
+      if (removed.length > 0) {
+        await Classroom.updateMany(
+          { _id: { $in: removed } },
+          { $unset: { teacher: "" } },
+          { session }
         );
       }
 
-      if (classroom) {
-        await Classroom.findByIdAndUpdate(
-          classroom,
+      // Classrooms added — set teacher
+      const added = incomingArray.filter((id) => !previousArray.includes(id));
+      if (added.length > 0) {
+        await Classroom.updateMany(
+          { _id: { $in: added } },
           { teacher: staff.userId },
-          { session },
+          { session }
         );
-        staff.classroom = classroom;
-      } else {
-        staff.classroom = null;
       }
+
+      staff.classroom = incomingArray;
     }
 
-    // Update User profile
     const user = await User.findById(staff.userId).session(session);
     if (firstName) user.profile.firstName = firstName;
     if (lastName) user.profile.lastName = lastName;
@@ -280,9 +243,7 @@ exports.updateStaff = async (req, res, next) => {
 
     res.json({ success: true, message: "Staff updated successfully" });
   } catch (err) {
-    try {
-      await session.abortTransaction();
-    } catch (e) {}
+    try { await session.abortTransaction(); } catch (e) {}
     session.endSession();
     next(err);
   }

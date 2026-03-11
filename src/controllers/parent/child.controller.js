@@ -5,6 +5,47 @@ const EnrollmentApplication = require('../../models/EnrollmentApplication');
 const ApiError = require('../../utils/ApiError');
 const User = require('../../models/User');
 
+// Add this helper at the top of child.controller.js
+const cloudinary = require('../../config/cloudinary');
+
+/**
+ * Uploads base64 documents to Cloudinary and returns clean document objects.
+ * Skips documents that already have a URL (already uploaded).
+ */
+const uploadDocumentsToCloudinary = async (documents = []) => {
+  const uploaded = await Promise.all(
+    documents.map(async (doc) => {
+      // Already a Cloudinary URL — no re-upload needed
+      if (doc.url && !doc.data) {
+        return doc;
+      }
+
+      // Must have base64 data to upload
+      if (!doc.data) return null;
+
+      try {
+        const result = await cloudinary.uploader.upload(doc.data, {
+          folder: 'child_documents',
+          resource_type: 'auto',
+          public_id: `${Date.now()}_${doc.name?.replace(/\s+/g, '_') || 'document'}`,
+        });
+
+        return {
+          type: doc.type?.includes('pdf') ? 'immunization' : 'medical',
+          name: doc.name || 'Uploaded Document',
+          url: result.secure_url,
+          uploadedAt: doc.uploadedAt ? new Date(doc.uploadedAt) : new Date(),
+          expiryDate: null,
+        };
+      } catch (err) {
+        console.error(`Failed to upload document "${doc.name}":`, err.message);
+        return null; // skip failed uploads
+      }
+    })
+  );
+
+  return uploaded.filter(Boolean); // remove nulls
+};
 /**
  * HELPER FUNCTION: Sync Enrollment Completion Status
  * Automatically updates enrollment sections based on child data
@@ -185,7 +226,7 @@ exports.createMyChild = async (req, res, next) => {
     const parentId = req.user._id;
     const tenantId = req.user.tenantId;
 
-    const { name, age, joiningDate, contact } = req.body;
+    const { name, age, joiningDate, contact, medical } = req.body; // 👈 add medical
 
     if (!name || !joiningDate) {
       return next(new ApiError(400, 'Missing required fields: name or joiningDate'));
@@ -193,9 +234,17 @@ exports.createMyChild = async (req, res, next) => {
 
     const [firstName, ...rest] = name.trim().split(' ');
     const lastName = rest.join(' ') || ' ';
-    const dateOfBirth = age ? new Date(new Date().setFullYear(new Date().getFullYear() - Number(age))) : null;
+    const dateOfBirth = age
+      ? new Date(new Date().setFullYear(new Date().getFullYear() - Number(age)))
+      : null;
 
-    // Create enrollment application first
+    // ── Upload documents to Cloudinary if provided ──────────────────────────
+    let uploadedDocuments = [];
+    if (medical?.documents?.length) {
+      uploadedDocuments = await uploadDocumentsToCloudinary(medical.documents);
+    }
+    // ────────────────────────────────────────────────────────────────────────
+
     const enrollmentApplication = await EnrollmentApplication.create({
       tenantId,
       childId: new mongoose.Types.ObjectId(),
@@ -248,33 +297,31 @@ exports.createMyChild = async (req, res, next) => {
       authorizedPickup: [],
       classroom: {},
       createdBy: parentId,
+      documents: uploadedDocuments, // 👈 save uploaded docs
     };
 
     const child = await Child.create(childData);
 
-    // Update enrollment with actual child ID
     enrollmentApplication.childId = child._id;
     await enrollmentApplication.save();
 
-    // Sync enrollment completion status
     await syncEnrollmentCompletion(child, enrollmentApplication._id);
-
-    // Increment tenant's child count
     await Tenant.findByIdAndUpdate(tenantId, { $inc: { 'currentCounts.children': 1 } });
 
-    const populatedChild = await Child.findById(child._id)
-      .populate('enrollment.enrollmentId', 'completionStatus overallProgress status applicationNumber');
+    const populatedChild = await Child.findById(child._id).populate(
+      'enrollment.enrollmentId',
+      'completionStatus overallProgress status applicationNumber'
+    );
 
-    res.status(201).json({ 
-      success: true, 
-      message: 'Child added successfully', 
-      data: populatedChild 
+    res.status(201).json({
+      success: true,
+      message: 'Child added successfully',
+      data: populatedChild,
     });
   } catch (err) {
     next(err);
   }
 };
-
 /**
  * GET /parent/children/:id/profile
  * Get a child profile if the child belongs to the logged-in parent
@@ -416,23 +463,22 @@ exports.updateMyChild = async (req, res, next) => {
     // 3. Medical Information
     if (medical) {
       if (medical.allergies !== undefined) {
-        updateData['profile.allergies'] = Array.isArray(medical.allergies) 
-          ? medical.allergies 
+        updateData['profile.allergies'] = Array.isArray(medical.allergies)
+          ? medical.allergies
           : [];
       }
       if (medical.medicalConditions !== undefined) {
-        updateData['profile.medicalConditions'] = Array.isArray(medical.medicalConditions) 
-          ? medical.medicalConditions 
+        updateData['profile.medicalConditions'] = Array.isArray(medical.medicalConditions)
+          ? medical.medicalConditions
           : [];
       }
       if (medical.specialNeeds !== undefined) {
-        updateData['profile.specialNeeds'] = Array.isArray(medical.specialNeeds) 
-          ? medical.specialNeeds 
+        updateData['profile.specialNeeds'] = Array.isArray(medical.specialNeeds)
+          ? medical.specialNeeds
           : [];
       }
 
       const emergencyContacts = [];
-
       if (medical.emergencyContact) {
         emergencyContacts.push({
           name: medical.emergencyContact,
@@ -441,7 +487,6 @@ exports.updateMyChild = async (req, res, next) => {
           priority: 1,
         });
       }
-
       if (medical.doctorName || medical.doctorContact) {
         emergencyContacts.push({
           name: medical.doctorName || 'Doctor',
@@ -450,29 +495,24 @@ exports.updateMyChild = async (req, res, next) => {
           priority: 2,
         });
       }
-
       if (emergencyContacts.length > 0) {
         updateData['emergencyContacts'] = emergencyContacts;
       }
 
+      // ── Upload documents to Cloudinary ──────────────────────────────────
       if (medical.documents !== undefined) {
         if (Array.isArray(medical.documents) && medical.documents.length > 0) {
-          const processedDocuments = medical.documents.map(doc => ({
-            type: doc.type?.includes('pdf') ? 'immunization' : 'medical',
-            name: doc.name || 'Uploaded Document',
-            url: doc.data || '',
-            uploadedAt: doc.uploadedAt ? new Date(doc.uploadedAt) : new Date(),
-            expiryDate: null,
-          }));
-          updateData['documents'] = processedDocuments;
+          updateData['documents'] = await uploadDocumentsToCloudinary(medical.documents);
         } else {
           updateData['documents'] = [];
         }
       }
+      // ────────────────────────────────────────────────────────────────────
 
       if (medical.medicine !== undefined) {
-        const medicineNote = medical.medicine ? `Emergency Medicine: ${medical.medicine}` : '';
-        updateData['notes'] = medicineNote;
+        updateData['notes'] = medical.medicine
+          ? `Emergency Medicine: ${medical.medicine}`
+          : '';
       }
     }
 
@@ -483,7 +523,7 @@ exports.updateMyChild = async (req, res, next) => {
 
       if (primaryGuardian) {
         const parentIndex = child.parents.findIndex(p => p.isPrimary);
-        
+
         if (parentIndex !== -1 && primaryGuardian.relationship) {
           updateData[`parents.${parentIndex}.relationship`] = primaryGuardian.relationship;
         }
@@ -492,7 +532,7 @@ exports.updateMyChild = async (req, res, next) => {
           const primaryParent = child.parents.find(p => p.isPrimary);
           if (primaryParent) {
             const userUpdateData = {};
-            
+
             if (primaryGuardian.name) {
               const [firstName, ...lastName] = primaryGuardian.name.trim().split(' ');
               userUpdateData['profile.firstName'] = firstName;
@@ -504,7 +544,7 @@ exports.updateMyChild = async (req, res, next) => {
             if (primaryGuardian.email) {
               userUpdateData['email'] = primaryGuardian.email;
             }
-            
+
             await User.findByIdAndUpdate(primaryParent.userId, { $set: userUpdateData });
           }
         }
@@ -530,10 +570,10 @@ exports.updateMyChild = async (req, res, next) => {
       .populate('enrollment.enrollmentId', 'completionStatus overallProgress status applicationNumber')
       .populate('parents.userId', 'email profile');
 
-    // **SYNC ENROLLMENT COMPLETION STATUS**
+    // Sync enrollment completion status
     await syncEnrollmentCompletion(updatedChild, updatedChild.enrollment.enrollmentId);
 
-    // Fetch updated child with refreshed enrollment data
+    // Fetch final child with refreshed enrollment data
     const finalChild = await Child.findById(childId)
       .populate('enrollment.enrollmentId', 'completionStatus overallProgress status applicationNumber')
       .populate('parents.userId', 'email profile');

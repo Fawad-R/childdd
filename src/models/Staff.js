@@ -19,11 +19,16 @@ const staffProfileSchema = new mongoose.Schema({
     required: true
   },
 
+  // classroom: {
+  //   type: mongoose.Schema.Types.ObjectId,
+  //   ref: 'Classroom',
+  //   default: null
+  // },
   classroom: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Classroom',
-    default: null
-  },
+  type: [mongoose.Schema.Types.ObjectId],
+  ref: 'Classroom',
+  default: []
+},
 
   hireDate: Date,
 

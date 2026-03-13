@@ -20,6 +20,7 @@ const profileRoutes = require('./profile.routes');
 const supportRoutes = require('./support.routes');
 const notificationRoutes = require('./notifcation.routes');
 const tenantNotificationRoutes = require('./superadmin/tenant.notification.routes');
+const policyRoutes = require('./policy.routes');
 const { auditLogger } = require('../middlewares/auditLogger');
 
 // Public routes
@@ -41,5 +42,6 @@ router.use('/profile', profileRoutes);
 router.use('/support', supportRoutes);
 // router.use('/tenant/notifications', notificationRoutes);
 router.use('/tenant/notifications', tenantNotificationRoutes);
+router.use('/policy', policyRoutes);
 
 module.exports = router;

@@ -177,23 +177,27 @@ class AuthService {
     }
   }
   
-  async forgotPassword(email) {
-    const user = await User.findOne({ email });
-    if (!user) {
-      // Don't reveal if email exists
-      return;
-    }
-    
-    const resetToken = crypto.randomBytes(32).toString('hex');
-    const resetTokenExpiry = Date.now() + 3600000; // 1 hour
-    
-    user.passwordResetToken = resetToken;
-    user.passwordResetExpires = resetTokenExpiry;
-    await user.save();
-    
-    await emailService.sendPasswordResetEmail(email, resetToken);
+async forgotPassword(email) {
+  const user = await User.findOne({ email });
+
+  // If user doesn't exist → exit silently
+  if (!user) {
+    return true;
   }
-  
+
+  const resetToken = crypto.randomBytes(32).toString("hex");
+
+  const resetTokenExpiry = Date.now() + 60 * 60 * 1000; // 1 hour
+
+  user.passwordResetToken = resetToken;
+  user.passwordResetExpires = resetTokenExpiry;
+
+  await user.save();
+
+  await emailService.sendPasswordResetEmail(email, resetToken);
+
+  return true;
+}
   async resetPassword(token, newPassword) {
     const user = await User.findOne({
       passwordResetToken: token,

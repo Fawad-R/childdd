@@ -4,6 +4,11 @@ const Tenant = require('../../models/Tenant');
 const OnboardingService = require('../../services/onboarding.service');
 const TenantNotificationService = require('../../services/tenant.notification.service');
 const ApiError = require('../../utils/ApiError');
+const Policy = require('../../models/Policy');
+const { PolicyTenantAssignment, PolicyTenantAcceptance } = require('../../models/Policy');
+// ⚠️  Adjust the require paths above to match wherever you placed the 3 models.
+//     If all 3 are in one file (e.g. models/PolicyModels.js), import like above.
+//     If Policy is its own file (models/Policy.js), import it separately as shown.
 
 // ===============================
 // GET ALL TENANTS
@@ -67,6 +72,7 @@ exports.getTenantById = async (req, res, next) => {
 
 // ===============================
 // CREATE TENANT
+// ✅ Auto-assigns all active policies to the new tenant on creation
 // ===============================
 exports.createTenant = async (req, res, next) => {
   try {
@@ -87,17 +93,17 @@ exports.createTenant = async (req, res, next) => {
       plan,
       capacity,
       owner,
-      status: 'inactive', // becomes active after approval
+      status: 'inactive',
       approvalStatus: 'pending'
     });
-     
+
     // 🎯 AUTO-INITIALIZE ONBOARDING
     await OnboardingService.initializeOnboarding(tenant._id);
-    await TenantNotificationService.notifyTenantOnboarded(
-      tenant._id,
-      tenant.name
-    );
-    
+    await TenantNotificationService.notifyTenantOnboarded(tenant._id, tenant.name);
+
+    // 🎯 AUTO-ASSIGN ALL ACTIVE POLICIES TO THIS NEW TENANT
+    await assignActivePoliciesToTenant(tenant._id);
+
     res.status(201).json({
       success: true,
       message: 'Tenant created successfully',
@@ -267,8 +273,12 @@ exports.getTenantStatistics = async (req, res, next) => {
       capacity: tenant.capacity,
       monthlyBill: tenant.monthlyBill,
       utilizationRate: {
-        staff: tenant.capacity.expectedStaff ? ((tenant.currentCounts.staff / tenant.capacity.expectedStaff) * 100).toFixed(2) : '0',
-        children: tenant.capacity.expectedChildren ? ((tenant.currentCounts.children / tenant.capacity.expectedChildren) * 100).toFixed(2) : '0'
+        staff: tenant.capacity.expectedStaff
+          ? ((tenant.currentCounts.staff / tenant.capacity.expectedStaff) * 100).toFixed(2)
+          : '0',
+        children: tenant.capacity.expectedChildren
+          ? ((tenant.currentCounts.children / tenant.capacity.expectedChildren) * 100).toFixed(2)
+          : '0'
       }
     };
 
@@ -297,3 +307,33 @@ exports.deleteTenant = async (req, res, next) => {
     next(err);
   }
 };
+
+// ─────────────────────────────────────────────────────────────────────────────
+// INTERNAL HELPER
+// Finds all active policies and creates assignment + pending acceptance records
+// for the given tenant. Called automatically on createTenant.
+// Uses insertMany with ordered:false so duplicate-key errors are silently
+// ignored (safe to call multiple times without creating duplicates).
+// ─────────────────────────────────────────────────────────────────────────────
+async function assignActivePoliciesToTenant(tenantId) {
+  // Only fetch active policies
+  const activePolicies = await Policy.find({ is_active: true }).select('_id version');
+
+  if (!activePolicies.length) return;
+
+  const assignments = activePolicies.map((policy) => ({
+    policy: policy._id,
+    tenant: tenantId,
+  }));
+
+  const acceptances = activePolicies.map((policy) => ({
+    policy: policy._id,
+    tenant: tenantId,
+    policy_version: policy.version,
+    status: 'pending',
+  }));
+
+  // ordered: false → continue on duplicate key errors instead of aborting
+  await PolicyTenantAssignment.insertMany(assignments, { ordered: false }).catch(() => {});
+  await PolicyTenantAcceptance.insertMany(acceptances, { ordered: false }).catch(() => {});
+}

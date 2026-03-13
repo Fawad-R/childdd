@@ -170,15 +170,16 @@ exports.forgotPassword = async (req, res, next) => {
 
     await authService.forgotPassword(email);
 
+    // Always return same response
     return res.json({
       success: true,
-      message: "Password reset email sent",
+      message: "If the email exists, a password reset link has been sent",
     });
+
   } catch (error) {
     return next(error);
   }
 };
-
 exports.resetPassword = async (req, res, next) => {
   try {
     const { token } = req.params;

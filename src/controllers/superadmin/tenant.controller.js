@@ -102,7 +102,7 @@ exports.createTenant = async (req, res, next) => {
     await TenantNotificationService.notifyTenantOnboarded(tenant._id, tenant.name);
 
     // 🎯 AUTO-ASSIGN ALL ACTIVE POLICIES TO THIS NEW TENANT
-    await assignActivePoliciesToTenant(tenant._id);
+    // await assignActivePoliciesToTenant(tenant._id);
 
     res.status(201).json({
       success: true,

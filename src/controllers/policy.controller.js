@@ -215,7 +215,7 @@ exports.getPolicyAcceptanceStatus = async (req, res, next) => {
 // GET /admin/policies
 exports.getAdminPolicies = async (req, res, next) => {
   try {
-    const tenantId = req.user.tenant;
+    const tenantId = req.user.tenantId;
     const policies = await PolicyService.getPoliciesForTenant(tenantId);
     res.json({ success: true, data: { policies } });
   } catch (err) {
@@ -226,7 +226,7 @@ exports.getAdminPolicies = async (req, res, next) => {
 // POST /admin/policies/:id/accept
 exports.acceptPolicy = async (req, res, next) => {
   try {
-    const tenantId = req.user.tenant;
+    const tenantId = req.user.tenantId;
     const policyId = req.params.id;
 
     const policy = await Policy.findById(policyId);
@@ -252,7 +252,7 @@ exports.acceptPolicy = async (req, res, next) => {
 // GET /admin/policies/pending-count
 exports.getPendingPoliciesCount = async (req, res, next) => {
   try {
-    const tenantId = req.user.tenant;
+    const tenantId = req.user.tenantId;
     const hasPending = await PolicyService.hasPendingPolicies(tenantId);
     res.json({ success: true, data: { hasPending } });
   } catch (err) {

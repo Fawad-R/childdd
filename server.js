@@ -72,7 +72,7 @@ process.on('SIGINT', shutdown);
  */
 process.on('unhandledRejection', (reason) => {
   logger.error('Unhandled Rejection:', reason);
-  shutdown('unhandledRejection');
+  // shutdown('unhandledRejection');
 });
 
 process.on('uncaughtException', (error) => {

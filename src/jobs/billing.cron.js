@@ -61,18 +61,30 @@ class BillingCronJobs {
         const threeDaysFromNow = new Date();
         threeDaysFromNow.setDate(threeDaysFromNow.getDate() + 3);
 
-        const upcomingInvoices = await ParentInvoice.find({
-          status: 'pending',
-          dueDate: {
-            $gte: new Date(),
-            $lte: threeDaysFromNow
-          }
-        });
+        // const upcomingInvoices = await ParentInvoice.find({
+        //   status: 'pending',
+        //   dueDate: {
+        //     $gte: new Date(),
+        //     $lte: threeDaysFromNow
+        //   }
+        // });
+        const batchSize = 50;
 
-        for (const invoice of upcomingInvoices) {
-          await billingService.sendInvoiceReminder(invoice._id);
-        }
+for (let i = 0; i < upcomingInvoices.length; i += batchSize) {
+  const batch = upcomingInvoices.slice(i, i + batchSize);
 
+  await Promise.all(
+    batch.map((invoice) =>
+      billingService.sendInvoiceReminder(invoice._id)
+    )
+  );
+}
+
+        await Promise.all(
+  upcomingInvoices.map((invoice) =>
+    billingService.sendInvoiceReminder(invoice._id)
+  )
+);
         logger.info(`Sent ${upcomingInvoices.length} payment reminders`);
       } catch (error) {
         logger.error('Error in payment reminder cron job:', error);

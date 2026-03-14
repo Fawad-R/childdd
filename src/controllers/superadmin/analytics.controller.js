@@ -103,12 +103,12 @@ exports.getTenantGrowth = async (req, res, next) => {
 exports.getPlatformAnalytics = async (req, res) => {
   try {
     const { timeRange = '30d' } = req.query;
-    
+
     // Calculate date range
     const now = new Date();
     const startDate = new Date();
-    
-    switch(timeRange) {
+
+    switch (timeRange) {
       case '7d':
         startDate.setDate(now.getDate() - 7);
         break;
@@ -126,46 +126,62 @@ exports.getPlatformAnalytics = async (req, res) => {
     }
 
     // ============= USER STATISTICS =============
+    // Role taxonomy:
+    //   superadmin        → platform operator (Solaracare internal) — excluded from tenant user counts
+    //   admin / director  → tenant admin (the daycare owner/director who manages their tenant)
+    //   staff / teacher / assistant → tenant staff
+    //   parent            → tenant parent
+    //   children are NOT users — they are records created by tenant admins/staff
+
     const [
       totalUsers,
       usersByRole,
       newUsersInPeriod,
       usersAtPeriodStart
     ] = await Promise.all([
-      // Total active users
-      User.countDocuments({ status: { $ne: 'deleted' } }),
-      
-      // Users by role
+      // Total active users — excludes superadmin (platform operator, not a tenant user)
+      User.countDocuments({
+        status: { $ne: 'deleted' },
+        role: { $ne: 'superadmin' }
+      }),
+
+      // All roles (including superadmin) so we can bucket them correctly
       User.aggregate([
         { $match: { status: { $ne: 'deleted' } } },
         { $group: { _id: '$role', count: { $sum: 1 } } }
       ]),
-      
-      // New users in time period
+
+      // New tenant users created in time period
       User.countDocuments({
         createdAt: { $gte: startDate },
-        status: { $ne: 'deleted' }
+        status: { $ne: 'deleted' },
+        role: { $ne: 'superadmin' }
       }),
-      
-      // Users at start of period (for growth calculation)
+
+      // Tenant users that existed before the period started (for growth calculation)
       User.countDocuments({
         createdAt: { $lt: startDate },
-        status: { $ne: 'deleted' }
+        status: { $ne: 'deleted' },
+        role: { $ne: 'superadmin' }
       })
     ]);
 
-    // Parse user counts by role
+    // Bucket role counts
     const roleCounts = {
-      directors: 0,
-      staff: 0,
-      parents: 0
+      superAdmins: 0,   // Platform-level (Solaracare internal)
+      tenantAdmins: 0,  // Tenant-level admins (daycare directors/owners)
+      staff: 0,         // Tenant staff (teachers, assistants)
+      parents: 0        // Tenant parents
     };
-    
+
     usersByRole.forEach(item => {
-      switch(item._id) {
-        case 'director':
+      switch (item._id) {
+        case 'superadmin':
+          roleCounts.superAdmins += item.count;
+          break;
         case 'admin':
-          roleCounts.directors += item.count;
+        case 'director':
+          roleCounts.tenantAdmins += item.count;
           break;
         case 'staff':
         case 'teacher':
@@ -187,32 +203,32 @@ exports.getPlatformAnalytics = async (req, res) => {
       childrenAtPeriodStart
     ] = await Promise.all([
       // Total children (all statuses except withdrawn)
-      Child.countDocuments({ 
+      Child.countDocuments({
         'enrollment.status': { $in: ['pending', 'active', 'inactive', 'graduated'] }
       }),
-      
+
       // Active children only
-      Child.countDocuments({ 
+      Child.countDocuments({
         'enrollment.status': 'active'
       }),
-      
+
       // Children by enrollment status
       Child.aggregate([
-        { 
-          $match: { 
+        {
+          $match: {
             'enrollment.status': { $in: ['pending', 'active', 'inactive', 'graduated'] }
           }
         },
         { $group: { _id: '$enrollment.status', count: { $sum: 1 } } }
       ]),
-      
+
       // New children enrolled in time period
       Child.countDocuments({
         'enrollment.enrollmentDate': { $gte: startDate },
         'enrollment.status': { $in: ['pending', 'active', 'inactive', 'graduated'] }
       }),
-      
-      // Children at start of period
+
+      // Children enrolled before the period started (for growth calculation)
       Child.countDocuments({
         'enrollment.enrollmentDate': { $lt: startDate },
         'enrollment.status': { $in: ['pending', 'active', 'inactive', 'graduated'] }
@@ -243,17 +259,31 @@ exports.getPlatformAnalytics = async (req, res) => {
     ]);
 
     // ============= GROWTH & CHURN CALCULATIONS =============
-    const totalUsersAtStart = usersAtPeriodStart;
-    const growthRate = totalUsersAtStart > 0 
-      ? ((newUsersInPeriod / totalUsersAtStart) * 100).toFixed(2)
+
+    // User growth rate:
+    // Formula: (new users in period / users that existed at period start) × 100
+    // "users at period start" = users whose createdAt is before the period start date
+    const growthRate = usersAtPeriodStart > 0
+      ? ((newUsersInPeriod / usersAtPeriodStart) * 100).toFixed(2)
       : 0;
 
-    const totalTenantsAtStart = activeTenants - newTenantsInPeriod + cancelledTenantsInPeriod;
-    const churnRate = totalTenantsAtStart > 0
-      ? ((cancelledTenantsInPeriod / totalTenantsAtStart) * 100).toFixed(2)
+    // Tenant churn rate:
+    // Formula: (cancelled tenants in period / tenants that existed at period start) × 100
+    //
+    // "tenants at period start" is derived as:
+    //   current active tenants
+    //   - tenants that joined during the period (not yet active at start)
+    //   + tenants that cancelled during the period (no longer active, but were at start)
+    //
+    // This reconstructs the tenant base as it stood at the beginning of the window,
+    // so the churn % reflects how many of those original tenants have since cancelled.
+    const tenantsAtPeriodStart = activeTenants - newTenantsInPeriod + cancelledTenantsInPeriod;
+    const churnRate = tenantsAtPeriodStart > 0
+      ? ((cancelledTenantsInPeriod / tenantsAtPeriodStart) * 100).toFixed(2)
       : 0;
 
-    // Children growth rate
+    // Children growth rate:
+    // Formula: (new children enrolled in period / children enrolled before period start) × 100
     const childrenGrowthRate = childrenAtPeriodStart > 0
       ? ((newChildrenInPeriod / childrenAtPeriodStart) * 100).toFixed(2)
       : 0;
@@ -275,7 +305,6 @@ exports.getPlatformAnalytics = async (req, res) => {
       }
     ]);
 
-    // Annual revenue
     const annualRevenue = await TenantBilling.aggregate([
       {
         $match: {
@@ -293,30 +322,14 @@ exports.getPlatformAnalytics = async (req, res) => {
 
     // ============= TENANT BREAKDOWN =============
     const tenantBreakdown = await Tenant.aggregate([
-      {
-        $match: { status: 'active' }
-      },
-      {
-        $group: {
-          _id: '$plan',
-          count: { $sum: 1 }
-        }
-      }
+      { $match: { status: 'active' } },
+      { $group: { _id: '$plan', count: { $sum: 1 } } }
     ]);
 
     // ============= CHILDREN BY TENANT =============
     const childrenByTenant = await Child.aggregate([
-      {
-        $match: {
-          'enrollment.status': 'active'
-        }
-      },
-      {
-        $group: {
-          _id: '$tenantId',
-          count: { $sum: 1 }
-        }
-      },
+      { $match: { 'enrollment.status': 'active' } },
+      { $group: { _id: '$tenantId', count: { $sum: 1 } } },
       {
         $lookup: {
           from: 'tenants',
@@ -325,25 +338,18 @@ exports.getPlatformAnalytics = async (req, res) => {
           as: 'tenant'
         }
       },
-      {
-        $unwind: '$tenant'
-      },
+      { $unwind: '$tenant' },
       {
         $project: {
           tenantName: '$tenant.name',
           childrenCount: '$count'
         }
       },
-      {
-        $sort: { childrenCount: -1 }
-      },
-      {
-        $limit: 10
-      }
+      { $sort: { childrenCount: -1 } },
+      { $limit: 10 }
     ]);
 
     // ============= PLATFORM UPTIME =============
-    // You can implement actual uptime tracking, for now using placeholder
     const platformUptime = 98.5;
 
     // ============= RESPONSE =============
@@ -356,12 +362,19 @@ exports.getPlatformAnalytics = async (req, res) => {
           end: now
         },
         users: {
+          // Total counts only tenant-facing users (superadmin excluded)
           total: totalUsers,
-          directors: roleCounts.directors,
-          staff: roleCounts.staff,
-          parents: roleCounts.parents,
-          newInPeriod: newUsersInPeriod
+          newInPeriod: newUsersInPeriod,
+
+          // Tenant-level roles
+          tenantAdmins: roleCounts.tenantAdmins, // 'admin' + 'director' roles — manage their daycare tenant
+          staff: roleCounts.staff,               // 'staff', 'teacher', 'assistant' roles
+          parents: roleCounts.parents,           // 'parent' role
+
+          // Platform-level — shown separately, not included in total
+          superAdmins: roleCounts.superAdmins
         },
+        // Note: children are not users — they are records created by tenant admins/staff
         children: {
           total: totalChildren,
           active: activeChildren,
@@ -382,7 +395,20 @@ exports.getPlatformAnalytics = async (req, res) => {
         metrics: {
           growthRate: parseFloat(growthRate),
           churnRate: parseFloat(churnRate),
-          totalChildrenEnrolled: activeChildren, // Active children count
+
+          // Churn rate breakdown — surfaced so the UI can display the criteria clearly:
+          //   churnRate = (cancelledInPeriod / tenantsAtPeriodStart) × 100
+          churnRateCriteria: {
+            // Tenants whose status changed to 'cancelled' within the selected time range
+            cancelledInPeriod: cancelledTenantsInPeriod,
+            // Reconstructed tenant base at the start of the period:
+            // current active + cancelled-during-period - new-during-period
+            tenantsAtPeriodStart,
+            // Plain-English formula for display in tooltips or card subtitles
+            formula: 'Tenants cancelled in period ÷ Tenants at period start × 100'
+          },
+
+          totalChildrenEnrolled: activeChildren,
           platformUptime: platformUptime
         },
         revenue: {
@@ -402,7 +428,6 @@ exports.getPlatformAnalytics = async (req, res) => {
     });
   }
 };
-
 // Get detailed tenant analytics including children
 exports.getTenantAnalytics = async (req, res) => {
   try {

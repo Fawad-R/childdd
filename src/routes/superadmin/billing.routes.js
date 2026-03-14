@@ -3,6 +3,7 @@
 const express = require('express');
 const router = express.Router();
 const billingController = require('../../controllers/superadmin/billing.controller');
+router.get('/all', billingController.getAllBillings);
 
 router.get('/', billingController.getAllBillings);
 router.get('/tenant/:tenantId', billingController.getTenantBillings);

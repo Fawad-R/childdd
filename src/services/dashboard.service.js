@@ -41,7 +41,7 @@ class DashboardService {
    * Get total active daycares
    */
   static async getTotalDaycares() {
-    return await Tenant.countDocuments({ status: 'active' });
+    return await Tenant.countDocuments({});
   }
   
   /**

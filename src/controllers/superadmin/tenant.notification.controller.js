@@ -8,6 +8,29 @@ const ApiError = require("../../utils/ApiError");
 /**
  * Get current user's notifications
  */
+// exports.getMyNotifications = async (req, res, next) => {
+//   try {
+//     const { isRead, category, page, limit } = req.query;
+
+//     const result = await NotificationService.getUserNotifications(
+//       req.user._id,
+//       { isRead, category, page, limit },
+//     );
+
+//     res.json({
+//       success: true,
+//       data: result.notifications,
+//       unreadCount: result.unreadCount,
+//       pagination: result.pagination,
+//     });
+//   } catch (err) {
+//     next(err);
+//   }
+// };
+
+
+
+// controllers/notification.controller.js
 exports.getMyNotifications = async (req, res, next) => {
   try {
     const { isRead, category, page, limit } = req.query;
@@ -17,10 +40,31 @@ exports.getMyNotifications = async (req, res, next) => {
       { isRead, category, page, limit },
     );
 
+    // 🔒 Filter out notifications for specific endpoints
+    const filteredNotifications = result.notifications.filter(n => {
+      // Only check error notifications
+      if (n.category === 'error' && n.metadata && n.metadata.endpoint) {
+        const endpoint = n.metadata.endpoint;
+
+        // Exclude these endpoints
+        const excludedEndpoints = [
+          '/api/v1/auth/reset-password',
+          '/api/v1/superadmin/billing/all'
+        ];
+
+        // Check if the notification endpoint starts with any excluded endpoint
+        if (excludedEndpoints.some(e => endpoint.startsWith(e))) {
+          return false;
+        }
+      }
+
+      return true;
+    });
+
     res.json({
       success: true,
-      data: result.notifications,
-      unreadCount: result.unreadCount,
+      data: filteredNotifications,
+      unreadCount: result.unreadCount, // keep as-is
       pagination: result.pagination,
     });
   } catch (err) {

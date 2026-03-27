@@ -90,30 +90,39 @@ exports.createIncident = async (req, res, next) => {
     const incidentNumber = `INC-${nanoid(6).toUpperCase()}`;
 
 
-    // 5️⃣ Parse date
-    let incidentDate;
-    try {
-      if (date.includes('-')) {
-        const parts = date.split('-');
-        if (parts[0].length === 4) {
-          incidentDate = new Date(date);
-        } else {
-          const [month, day, year] = parts.map(Number);
-          incidentDate = new Date(year, month - 1, day);
-        }
-      } else {
-        incidentDate = new Date(date);
-      }
-      
-      if (isNaN(incidentDate.getTime())) {
-        throw new Error("Invalid date");
-      }
-    } catch (err) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid date format. Use MM-DD-YYYY or YYYY-MM-DD"
-      });
+   // 5️⃣ Parse date + time together (FIX)
+let incidentDate;
+try {
+  let formattedDate;
+
+  if (date.includes('-')) {
+    const parts = date.split('-');
+
+    if (parts[0].length === 4) {
+      // YYYY-MM-DD
+      formattedDate = date;
+    } else {
+      // MM-DD-YYYY → convert
+      const [month, day, year] = parts;
+      formattedDate = `${year}-${month}-${day}`;
     }
+  } else {
+    throw new Error("Invalid date format");
+  }
+
+  // ✅ IMPORTANT: combine date + time
+  incidentDate = new Date(`${formattedDate}T${time}:00`);
+
+  if (isNaN(incidentDate.getTime())) {
+    throw new Error("Invalid datetime");
+  }
+
+} catch (err) {
+  return res.status(400).json({
+    success: false,
+    message: "Invalid date/time format"
+  });
+}
 
     // 6️⃣ Validate enum values
     const validTypes = ['injury', 'illness', 'behavioral', 'accident', 'allergy', 'medication', 'other'];

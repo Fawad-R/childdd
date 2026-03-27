@@ -15,7 +15,7 @@ const { PolicyTenantAssignment, PolicyTenantAcceptance } = require('../../models
 // ===============================
 exports.getAllTenants = async (req, res, next) => {
   try {
-    const { status, approvalStatus, page = 1, limit = 10, search } = req.query;
+    const { status, approvalStatus, page , limit , search } = req.query;
 
     const query = {};
     if (status) query.status = status;

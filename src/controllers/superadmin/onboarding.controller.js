@@ -24,8 +24,8 @@ exports.getOnboardingStats = async (req, res, next) => {
  */
 exports.getRecentOnboarding = async (req, res, next) => {
   try {
-    const { limit = 10 } = req.query;
-    
+    const { limit } = req.query;
+    // = 10 
     const sessions = await OnboardingService.getRecentOnboarding(Number(limit));
     
     res.json({

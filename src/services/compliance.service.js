@@ -81,44 +81,40 @@ class ComplianceService {
     return count > 0;
   }
 
-  // Get compliance stats for dashboard
-  static async getComplianceStats() {
-    const tenants = await Tenant.find();
+  // ✅ Fixed in compliance.service.js
+static async getComplianceStats() {
+  const tenants = await Tenant.find();
 
-    let hipaaCompliant = 0;
-    let coppaCompliant = 0;
-    let pendingReview = 0;
-    let violations = 0;
+  const results = await Promise.all(
+    tenants.map(async (tenant) => {
+      const [hipaa, coppa, recentViolations] = await Promise.all([
+        this.checkHIPAACompliance(tenant._id),
+        this.checkCOPPACompliance(tenant._id),
+        AuditLog.countDocuments({
+          tenantId: tenant._id,
+          severity: 'critical',
+          createdAt: {
+            $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
+          },
+        }),
+      ]);
 
-    for (const tenant of tenants) {
-      const hipaa = await this.checkHIPAACompliance(tenant._id);
-      const coppa = await this.checkCOPPACompliance(tenant._id);
+      return { hipaa, coppa, recentViolations };
+    })
+  );
 
-      if (hipaa.isCompliant) hipaaCompliant++;
-      if (coppa.isCompliant) coppaCompliant++;
-
-      // Check for violations (critical audit logs in last 7 days)
-      const recentViolations = await AuditLog.countDocuments({
-        tenantId: tenant._id,
-        severity: 'critical',
-        createdAt: { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) },
-      });
-
-      violations += recentViolations;
-
-      // Pending if not compliant but no critical violations
-      if ((!hipaa.isCompliant || !coppa.isCompliant) && recentViolations === 0) {
-        pendingReview++;
-      }
-    }
-
-    return {
-      hipaaCompliant,
-      coppaCompliant,
-      pendingReview,
-      violations,
-    };
-  }
+  return results.reduce(
+    (acc, { hipaa, coppa, recentViolations }) => {
+      if (hipaa.isCompliant) acc.hipaaCompliant++;
+      if (coppa.isCompliant) acc.coppaCompliant++;
+      acc.violations += recentViolations;
+      if ((!hipaa.isCompliant || !coppa.isCompliant) && recentViolations === 0)
+        acc.pendingReview++;
+      return acc;
+    },
+    { hipaaCompliant: 0, coppaCompliant: 0, pendingReview: 0, violations: 0 }
+  );
+}
 
   // Get tenant compliance details — now includes per-requirement breakdown
   static async getTenantComplianceList() {

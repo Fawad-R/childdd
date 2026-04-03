@@ -56,17 +56,68 @@ exports.clockIn = async (req, res, next) => {
   }
 };
 // ======================= CLOCK OUT =======================
+// exports.clockOut = async (req, res, next) => {
+//   try {
+//     const user = req.user;
+//     const { method = 'manual', location } = req.body;
+
+//     const today = moment().startOf('day').toDate();
+//     console.log('record tenantId',user.tenantId)
+//     console.log('record userId',user._id)
+//     console.log('record todat',today)
+//     const record = await TimeTracking.findOne({
+//       tenantId: user.tenantId,
+//       userId: user._id,
+//       date: today,
+//     });
+//     console.log('record heck',record)
+//     if (!record || !record.clockIn?.time) {
+//       return next(new ApiError(400, 'You must clock in first'));
+//     }
+
+//     if (record.clockOut?.time) {
+//       return next(new ApiError(400, 'Already clocked out'));
+//     }
+
+//     record.clockOut = {
+//       time: new Date(),
+//       method,
+//       location,
+//     };
+
+//     const start = moment(record.clockIn.time);
+//     const end = moment(record.clockOut.time);
+//     const hours = end.diff(start, 'minutes') / 60;
+
+//     record.totalHours = Number(hours.toFixed(2));
+//     record.overtime = record.totalHours > 8
+//       ? Number((record.totalHours - 8).toFixed(2))
+//       : 0;
+
+//     await record.save();
+
+//     res.json({ success: true, data: record });
+//   } catch (err) {
+//     next(err);
+//   }
+// };
+
+
 exports.clockOut = async (req, res, next) => {
   try {
     const user = req.user;
     const { method = 'manual', location } = req.body;
 
-    const today = moment().startOf('day').toDate();
+    // Change this to the client's timezone (US Eastern Time)
+    const userTimezone = "America/New_York";
+
+    const today = moment().tz(userTimezone).startOf('day').toDate();
+    const endOfDay = moment().tz(userTimezone).endOf('day').toDate();
 
     const record = await TimeTracking.findOne({
       tenantId: user.tenantId,
       userId: user._id,
-      date: today,
+      date: { $gte: today, $lte: endOfDay },
     });
 
     if (!record || !record.clockIn?.time) {
@@ -78,7 +129,7 @@ exports.clockOut = async (req, res, next) => {
     }
 
     record.clockOut = {
-      time: new Date(),
+      time: new Date(), // keep UTC
       method,
       location,
     };
@@ -99,7 +150,6 @@ exports.clockOut = async (req, res, next) => {
     next(err);
   }
 };
-
 // ======================= GET TIMESHEET =======================
 exports.getTimesheet = async (req, res, next) => {
   try {

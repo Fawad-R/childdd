@@ -3,6 +3,7 @@ const logger = require('../utils/logger');
 
 const connectDB = async () => {
   try {
+    console.log('process mongo',process.env.MONGODB_URI)
     const conn = await mongoose.connect(process.env.MONGODB_URI, {
       useNewUrlParser: true,
       useUnifiedTopology: true

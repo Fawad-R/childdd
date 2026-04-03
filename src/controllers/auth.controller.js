@@ -65,7 +65,8 @@ exports.login = async (req, res, next) => {
     const result = await authService.login(email, password, rememberMe);
 
     if (!result) {
-      return sendError(res, 401, "Invalid email or password");
+      // return sendError(res, 401, "Invalid email or password");
+      return sendError(res, 401, "Authentication failed");
     }
 
     const { accessToken, refreshToken, user } = result;
@@ -94,7 +95,8 @@ exports.login = async (req, res, next) => {
     });
   } catch (error) {
     if (error.message && error.message.includes("Invalid credentials")) {
-      return sendError(res, 401, "Invalid email or password");
+      // return sendError(res, 401, "Invalid email or password");
+      return sendError(res, error.statusCode || 400, error.message || "Something went wrong");
     }
     return next(error);
   }

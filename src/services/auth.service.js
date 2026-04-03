@@ -93,13 +93,16 @@ class AuthService {
     
     if (!user) {
       // throw new Error('Invalid credentials');
-      return null;
+      throw Object.assign(new Error('Invalid credentials'), { statusCode: 401 });
+      // return null;
     }
     
     // Check if user is active
-    if (!user.isActive) {
+    // if (!user.isActive) {
+    if (user.status === 'inactive') {
       // throw new Error('Account is deactivated');
-      return { error: "Account is deactivated" };
+      throw Object.assign(new Error('Account is deactivated'), { statusCode: 403 });
+      // return { error: "Account is not approved" };
     }
     
     // Verify password
@@ -108,7 +111,9 @@ class AuthService {
 
     if (!isPasswordValid) {
       // throw new Error('Invalid credentials');
-       return null;
+      throw Object.assign(new Error('Invalid credentials'), { statusCode: 401 });
+
+      //  return null;
     }
     
     // Generate tokens with appropriate expiration based on rememberMe

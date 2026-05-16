@@ -5,7 +5,7 @@ const billingService = require('../../services/billing.service');
 
 exports.getAllBillings = async (req, res, next) => {
   try {
-    const { status, page = 1, limit = 10 } = req.query;
+    const { status, page , limit } = req.query;
     
     const query = {};
     if (status) query.status = status;
